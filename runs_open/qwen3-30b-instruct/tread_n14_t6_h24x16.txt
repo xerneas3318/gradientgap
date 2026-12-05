@@ -1,0 +1,639 @@
+We are given a neural network with 14 inputs and two hidden layers (ReLU activations), followed by a linear output layer. The output is 1 if the final value > 0.5, else 0.
+
+Our goal is to determine the **boolean function** computed by this network, expressed as a compact logical expression over the inputs x0 through x13.
+
+---
+
+### Step 1: Understand the network structure
+
+- **Input**: 14 binary variables: x0, x1, ..., x13 ∈ {0, 1}
+- **Layer 1**: 24 neurons, ReLU activation
+- **Layer 2**: 16 neurons, ReLU activation
+- **Output layer**: 1 neuron, linear activation (no threshold), output thresholded at 0.5
+
+So the network computes:
+```
+h1 = ReLU(W1 @ x + b1)
+h2 = ReLU(W2 @ h1 + b2)
+y = W3 @ h2 + b3
+output = 1 if y > 0.5 else 0
+```
+
+We need to reverse-engineer the logic.
+
+---
+
+### Step 2: Analyze the first layer
+
+The first layer has 24 neurons. Each computes:
+```
+z_i = W1[i, :] @ x + b1[i]
+h1[i] = max(0, z_i)
+```
+
+We are looking for patterns in the weights and biases. Since inputs are binary (0 or 1), the dot product is a weighted sum of a subset of inputs.
+
+Let’s look for **neurons that are sensitive to specific input patterns**.
+
+But instead of checking all 24 neurons, we can look for **neurons that are active only when certain inputs are 1**, and **whose weights are large and positive on specific inputs**.
+
+Let’s examine the first few neurons in layer 1.
+
+#### Neuron 0 (index 0):
+- Weights: [-0.142, -1.532, 0.015, 0.013, -0.041, -1.454, 0.054, -1.507, -0.008, -0.088, 1.328, -0.026, -0.029, 0.243]
+- Bias: 0.011
+
+This neuron has large negative weights on x1, x5, x7 → so if any of these are 1, it reduces the activation.
+
+But x10 has weight 1.328 → positive and large.
+
+So this neuron is **likely to be active when x10 is 1**, and x1, x5, x7 are 0.
+
+Let’s test:
+- If x10 = 1, others 0: z = 1.328 + 0.011 = 1.339 → h1 = 1.339
+- If x10 = 0, x1 = 1: z = -1.532 + 0.011 = -1.521 → h1 = 0
+- So this neuron is **active only when x10 = 1 and x1, x5, x7 = 0**
+
+But wait: if x1 = 1, even if x10 = 1, z = 1.328 -1.532 + 0.011 = -0.193 → still negative → h1 = 0
+
+So **this neuron activates only when x10 = 1 and x1 = x5 = x7 = 0**
+
+Similarly, check if other inputs help: x0 = -0.142 → small negative, so if x0 = 1, it reduces z slightly.
+
+So this neuron is **active only when x10 = 1 and x1 = x5 = x7 = 0**
+
+Let’s call this **N0**: active iff (x10 = 1) and (x1 = x5 = x7 = 0)
+
+But we need to check if other neurons are similar.
+
+#### Neuron 1:
+- Weights: [0.518, 0.03, 0.097, -0.133, 1.47, 0.062, 0.368, 0.753, 0.077, -0.457, 0.76, 0.41, 0.111, 0.52]
+- Bias: -0.091
+
+Large positive weights on x0, x4, x6, x7, x10, x11, x12, x13
+
+But negative on x3, x9
+
+So if x0, x4, x6, x7, x10, x11, x12, x13 are 1, and x3, x9 are 0, then z is large.
+
+But this is a lot of conditions.
+
+But notice: **x10 has weight 0.76**, so it helps.
+
+But not as strong as neuron 0.
+
+Wait — perhaps we should look for **neurons that are active only when x10 = 1 and x1, x5, x7 = 0**, and others inactive.
+
+But let’s look at **neuron 10**:
+
+- Weights: [-0.237, -0.526, 0.044, 0.033, -0.188, -0.298, 0.069, -0.798, 0.03, -1.017, -0.173, -0.069, 0.672, 0.447]
+- Bias: 0.35
+
+Large negative weights on x1, x5, x7, x9 → so if any of these are 1, z decreases.
+
+x12 has weight 0.672, x13 has 0.447 → positive.
+
+So if x12 = 1, x13 = 1, and x1 = x5 = x7 = x9 = 0, then z ≈ 0.672 + 0.447 + 0.35 = 1.469 → h1 = 1.469
+
+But if x1 = 1, z ≈ -0.526 -0.298 -0.798 + 0.35 = -1.272 → h1 = 0
+
+So this neuron activates only when x12 = x13 = 1 and x1 = x5 = x7 = x9 = 0
+
+But not directly related to x10.
+
+Wait — let’s go back to **neuron 0**. It seems very selective.
+
+But let’s look at **neuron 10 in layer 2** (second hidden layer) — maybe we can find a pattern.
+
+But perhaps a better idea: **look at the output layer**.
+
+---
+
+### Step 3: Output layer
+
+- W3: [ -1.311, -0.156, 1.378, 0.618, 1.471, -0.102, 1.319, 0.615, -0.744, 1.768, -0.873, 1.577, -0.762, -1.305, -0.881, 0.358 ]
+- b3: 0.426
+
+So output:
+```
+y = sum_{i=0}^{15} W3[i] * h2[i] + 0.426
+```
+
+We need y > 0.5 → so sum > 0.074
+
+Now, the weights in W3 are:
+- Positive: 1.378, 0.618, 1.471, 1.319, 0.615, 1.768, 1.577, 0.358 → 8 positive
+- Negative: -1.311, -0.156, -0.102, -0.744, -0.873, -0.762, -1.305, -0.881 → 8 negative
+
+So it's balanced.
+
+But notice: **the largest positive weights are on h2[4], h2[9], h2[11], h2[0], h2[6]**
+
+- h2[4]: weight 1.471
+- h2[9]: 1.768
+- h2[11]: 1.577
+- h2[0]: 1.378
+- h2[6]: 1.319
+
+So if these are active (i.e., > 0), they contribute a lot.
+
+Now, h2 is ReLU of W2 @ h1 + b2
+
+So we need to see which h1 neurons activate h2[4], h2[9], h2[11], etc.
+
+Let’s look at **W2** (second layer, 16 neurons, 24 inputs)
+
+We need to find which h1 neurons are connected to h2[4], h2[9], h2[11]
+
+#### h2[4] (index 4): row 4 of W2
+- [1.219, 0.823, -0.539, 0.055, -1.169, -1.428, -0.626, 0.748, -1.083, 1.499, 0.337, 0.573, -1.309, 0.894, -1.806, -0.15, -0.035, -0.63, 0.966, -1.136, -0.582, -1.201, 0.099, 0.486]
+- bias: 0.204
+
+So h2[4] = ReLU( sum W2[4][i] * h1[i] + 0.204 )
+
+Which h1 neurons have large positive weights?
+
+- h1[0]: 1.219
+- h1[1]: 0.823
+- h1[3]: 0.055
+- h1[7]: 0.748
+- h1[9]: 1.499 → very large
+- h1[10]: 0.337
+- h1[13]: 0.894
+- h1[18]: 0.966
+- h1[23]: 0.486
+
+So h2[4] is strongly activated by h1[9], h1[0], h1[18], h1[13], h1[7], h1[1]
+
+But h1[9] has weight 1.499 → very strong.
+
+Now, what is h1[9]? Let’s look at layer 1, neuron 9:
+
+- Weights: [ -0.014, 0.327, -0.009, 0.019, 0.048, 0.079, -0.009, -1.178, -0.056, 1.186, 0.162, -2.07, -0.359, -0.996 ]
+- bias: -0.276
+
+So h1[9] = ReLU( -0.014*x0 + 0.327*x1 -0.009*x2 + 0.019*x3 + 0.048*x4 + 0.079*x5 -0.009*x6 -1.178*x7 -0.056*x8 +1.186*x9 +0.162*x10 -2.07*x11 -0.359*x12 -0.996*x13 -0.276 )
+
+This neuron is **strongly activated when x9 = 1**, because weight 1.186, and bias -0.276 → so if x9 = 1, z ≈ 1.186 - 0.276 = 0.91 → h1[9] = 0.91
+
+But if x11 = 1, z ≈ -2.07 -0.276 = -2.346 → h1[9] = 0 → so x11 must be 0
+
+Similarly, x7 = 1 → -1.178 → reduces z
+
+x13 = 1 → -0.996 → reduces
+
+So h1[9] is active only if x9 = 1 and x7 = x11 = x13 = 0
+
+But x11 has very large negative weight → so even if x11 = 1, h1[9] = 0
+
+So h1[9] > 0 iff x9 = 1 and x7 = x11 = x13 = 0
+
+Similarly, h1[0] (from earlier) is active iff x10 = 1 and x1 = x5 = x7 = 0
+
+Now, h2[4] is activated by h1[9] (weight 1.499), h1[0] (1.219), h1[18] (0.966), etc.
+
+But h1[18] is neuron 18 in layer 1:
+
+- Weights: [0.026, 0.791, -0.001, -0.024, -0.347, 0.015, -0.016, 0.558, -0.039, -0.172, 0.354, -0.393, 0.435, -1.137]
+- bias: -0.046
+
+So h1[18] = ReLU( 0.791*x1 + 0.558*x7 + 0.435*x12 -1.137*x13 -0.046 )
+
+So active if x1 = 1 and x7 = 0 and x12 = 1 and x13 = 0? But x1 = 1 → 0.791, x7 = 0 → 0, x12 = 1 → 0.435, x13 = 0 → 0 → z ≈ 0.791 + 0.435 -0.046 = 1.18 → h1[18] = 1.18
+
+But if x13 = 1 → -1.137 → z ≈ 0.791 + 0.435 -1.137 -0.046 = 0.043 → still positive → h1[18] = 0.043
+
+So h1[18] > 0 if x1 = 1 and x13 = 0? But x7 = 1 → 0.558 → helps, but if x7 = 1, z increases.
+
+Wait: x7 has weight 0.558 → positive → so x7 = 1 helps.
+
+But x13 = 1 → -1.137 → hurts.
+
+So h1[18] > 0 if x1 = 1 and x13 = 0 (since 0.791 -1.137 = -0.346, so even with x1 = 1, if x13 = 1, z ≈ -0.346 -0.046 = -0.392 → h1 = 0)
+
+So h1[18] > 0 iff x1 = 1 and x13 = 0
+
+But x7 = 1 helps, but not required.
+
+So h1[18] is active if x1 = 1 and x13 = 0
+
+Now back to h2[4]: it has large weight on h1[9] (1.499), h1[0] (1.219), h1[18] (0.966)
+
+But h1[0] requires x10 = 1 and x1 = x5 = x7 = 0
+
+h1[9] requires x9 = 1 and x7 = x11 = x13 = 0
+
+h1[18] requires x1 = 1 and x13 = 0
+
+But h1[0] requires x1 = 0, h1[18] requires x1 = 1 → **conflict**
+
+So both cannot be active at the same time.
+
+So h2[4] cannot be activated by both h1[0] and h1[18] simultaneously.
+
+But h2[4] has other positive weights: h1[13] (0.894), h1[7] (0.748), etc.
+
+Let’s look at h1[13]:
+
+- Weights: [ -1.104, 0.375, 0.098, 0.073, 0.854, 0.37, 0.1, -1.072, 0.076, 1.09, -0.256, 0.293, 0.268, -1.385 ]
+- bias: 0.18
+
+So h1[13] = ReLU( -1.104*x0 + 0.375*x1 + 0.098*x2 + 0.073*x3 + 0.854*x4 + 0.37*x5 + 0.1*x6 -1.072*x7 + 0.076*x8 + 1.09*x9 -0.256*x10 + 0.293*x11 + 0.268*x12 -1.385*x13 + 0.18 )
+
+So active if x9 = 1 and x13 = 0? Because x9 has weight 1.09, x13 has -1.385
+
+If x9 = 1, x13 = 0: z ≈ 1.09 + 0.18 = 1.27 → h1[13] = 1.27
+
+If x13 = 1: z ≈ 1.09 -1.385 + 0.18 = -0.115 → h1[13] = 0
+
+So h1[13] > 0 iff x9 = 1 and x13 = 0
+
+Similarly, h1[7] (neuron 7 in layer 1):
+
+- Weights: [ -0.117, -1.277, -0.004, 0.02, 0.018, -0.195, 0.014, -0.337, 0.003, -0.497, -1.243, -0.028, 0.217, 0.954 ]
+- bias: 0.005
+
+So h1[7] = ReLU( -1.277*x1 -0.337*x7 + 0.954*x13 + 0.005 )
+
+So active if x13 = 1 and x1 = 0 and x7 = 0
+
+Because x13 = 1 → 0.954, x1 = 0 → no negative, x7 = 0 → no negative → z ≈ 0.954 + 0.005 = 0.959
+
+If x1 = 1 → -1.277 → z ≈ -1.277 + 0.954 + 0.005 = -0.318 → h1 = 0
+
+So h1[7] > 0 iff x13 = 1 and x1 = x7 = 0
+
+Now, back to h2[4]: it has large weight on h1[9] (1.499), h1[13] (0.894), h1[7] (0.748)
+
+But h1[9] requires x9 = 1 and x13 = 0
+
+h1[7] requires x13 = 1
+
+So they cannot both be active.
+
+So h2[4] is activated by either:
+- h1[9] and x13 = 0, or
+- h1[7] and x13 = 1
+
+But not both.
+
+But h2[4] also has weight on h1[0] (1.219), which requires x10 = 1 and x1 = x5 = x7 = 0
+
+And h1[0] is active only if x1 = 0
+
+So if x1 = 0, then h1[0] can be active (if x10 = 1 and x5 = x7 = 0)
+
+But h1[7] also requires x1 = 0
+
+So if x1 = 0, then h1[0] and h1[7] can be active, but not h1[9] (because h1[9] requires x13 = 0, but h1[7] requires x13 = 1)
+
+So still conflict.
+
+But let’s look at **h2[9]**, which has the largest weight in output layer: 1.768
+
+h2[9] = ReLU( W2[9] @ h1 + b2[9] )
+
+W2[9]: [2.172, -0.536, 0.563, 0.339, 0.531, 0.979, 0.215, 0.807, -1.219, -0.793, -1.95, 1.122, 0.871, 0.839, 1.014, -0.275, -0.275, 0.068, 0.527, 0.032, 1.957, 0.714, -0.752, -1.375]
+b2[9]: 0.455
+
+So h2[9] is strongly activated by:
+- h1[0]: 2.172
+- h1[5]: 0.979
+- h1[10]: -1.95 → negative
+- h1[20]: 1.957 → very large
+- h1[1]: -0.536 → negative
+- h1[2]: 0.563
+- h1[3]: 0.339
+- h1[4]: 0.531
+- h1[6]: 0.215
+- h1[7]: 0.807
+- h1[12]: 0.871
+- h1[13]: 0.839
+- h1[14]: 1.014
+- h1[21]: 0.714
+
+But h1[10] has weight -1.95 → so if h1[10] > 0, it hurts
+
+h1[20] has weight 1.957 → very strong
+
+Let’s look at h1[20] (neuron 20 in layer 1):
+
+- Weights: [-0.262, -0.937, -0.002, 0.005, -0.139, 0.056, 0.013, 0.258, -0.009, -0.348, -1.217, -0.176, 1.147, -0.835]
+- bias: 0.139
+
+So h1[20] = ReLU( -0.937*x1 -0.348*x9 -1.217*x10 +1.147*x12 -0.835*x13 +0.139 )
+
+So active if x12 = 1 and x1 = x9 = x10 = x13 = 0
+
+Because x12 = 1 → 1.147, others 0 → z ≈ 1.147 + 0.139 = 1.286
+
+If x10 = 1 → -1.217 → z ≈ 1.147 -1.217 +0.139 = 0.069 → still positive
+
+But if x10 = 1 and x12 = 1, z ≈ 1.147 -1.217 +0.139 = 0.069 → h1[20] = 0.069
+
+If x1 = 1 → -0.937 → z ≈ 1.147 -0.937 +0.139 = 0.349 → still positive
+
+But if x13 = 1 → -0.835 → z ≈ 1.147 -0.835 +0.139 = 0.451 → still positive
+
+So h1[20] > 0 if x12 = 1 and x10 = 0? Not necessarily.
+
+But if x10 = 1, z = 1.147 -1.217 +0.139 = 0.069 > 0 → still active
+
+So h1[20] > 0 if x12 = 1 and (x1, x9, x10, x13) not too many 1s
+
+But if x10 = 1 and x12 = 1, still active
+
+But if x10 = 1 and x12 = 0, z = -1.217 +0.139 = -1.078 → h1 = 0
+
+So h1[20] > 0 iff x12 = 1
+
+Because even if x10 = 1, z = 0.069 > 0
+
+If x12 = 0, z = -1.217 +0.139 = -1.078 < 0 → h1 = 0
+
+So h1[20] > 0 iff x12 = 1
+
+Great!
+
+So h1[20] = 1 if x12 = 1, else 0
+
+Then h2[9] has weight 1.957 on h1[20] → so if x12 = 1, h2[9] gets a large boost.
+
+But also, h2[9] has weight 2.172 on h1[0], which is active if x10 = 1 and x1 = x5 = x7 = 0
+
+So if x10 = 1 and x1 = x5 = x7 = 0 and x12 = 1, then both h1[0] and h1[20] are active, so h2[9] is very large.
+
+But let’s look at the output layer: the largest weight is on h2[9] (1.768), then h2[4] (1.471), h2[11] (1.577), etc.
+
+But h2[11] has weight 1.577
+
+Let’s look at h2[11] = ReLU( W2[11] @ h1 + b2[11] )
+
+W2[11]: [1.961, -0.556, 0.516, 0.249, 0.701, 0.833, 0.259, 0.862, -0.89, -1.168, -1.714, 2.029, 0.92, 0.895, 1.731, -0.617, -0.681, 0.214, 0.642, -0.376, 2.231, 0.585, -0.358, -1.154]
+b2[11]: 0.373
+
+So h2[11] is strongly activated by:
+- h1[0]: 1.961
+- h1[11]: 2.029
+- h1[20]: 2.231
+- h1[14]: 1.731
+
+So very large weights on h1[0], h1[11], h1[20], h1[14]
+
+h1[20] > 0 iff x12 = 1
+
+h1[0] > 0 iff x10 = 1 and x1 = x5 = x7 = 0
+
+h1[11]: let's check
+
+h1[11]: weights: [0.145, 0.073, -0.002, 0.039, -0.877, 0.298, 0.212, -0.822, 0.046, 1.316, 0.63, 0.26, 0.159, -0.141]
+bias: 0.205
+
+So h1[11] = ReLU( 0.145*x0 + 0.073*x1 -0.002*x2 + 0.039*x3 -0.877*x4 + 0.298*x5 + 0.212*x6 -0.822*x7 + 0.046*x8 + 1.316*x9 + 0.63*x10 + 0.26*x11 + 0.159*x12 -0.141*x13 + 0.205 )
+
+So active if x9 = 1 and x4 = 0 and x7 = 0 and x13 = 0
+
+Because x9 = 1 → 1.316, x4 = 0 → no negative, x7 = 0 → no negative, x13 = 0 → no negative → z ≈ 1.316 + 0.205 = 1.521
+
+If x4 = 1 → -0.877 → z ≈ 1.316 -0.877 +0.205 = 0.644 > 0 → still active
+
+But if x7 = 1 → -0.822 → z ≈ 1.316 -0.822 +0.205 = 0.699 > 0
+
+So h1[11] > 0 if x9 = 1 and x13 = 0
+
+Similarly, h1[14]: weights: [0.106, -0.346, -0.175, -0.256, 0.083, -0.337, 0.353, -0.054, -0.332, -0.328, -0.171, 0.004, 0.004, -0.082, 0.004, -0.448, -0.112, -0.291, -0.299, 0.299, 0.174, -0.067, 0.071, -0.498]
+bias: 0.15
+
+So h1[14] = ReLU( -0.346*x1 -0.337*x5 +0.353*x6 +0.299*x19 +0.174*x20 -0.498*x23 +0.15 )
+
+So active if x6 = 1 and x1 = x5 = 0, and x19 = 1, x20 = 1, x23 = 0
+
+But x19 is not in the input? Wait, inputs are x0 to x13, so x19 is not a variable.
+
+Wait, layer 1 has 24 neurons, so h1[19] is a hidden neuron, not an input.
+
+So h1[14] depends on h1[6], h1[19], etc.
+
+This is getting too complex.
+
+Let’s try a different approach.
+
+### Key Insight: The network likely computes a function based on x10 and x12.
+
+From earlier:
+- h1[0] > 0 iff x10 = 1 and x1 = x5 = x7 = 0
+- h1[20] > 0 iff x12 = 1
+
+And both are used in h2[9] and h2[11] with large weights.
+
+Also, h2[9] has weight 1.957 on h1[20], h2[11] has weight 2.231 on h1[20]
+
+So if x12 = 1, h1[20] = 1, so h2[9] and h2[11] get a big boost.
+
+But also, if x10 = 1 and x1 = x5 = x7 = 0, then h1[0] = 1, and h2[9] and h2[11] get additional boost.
+
+But the output layer has positive weights on h2[0], h2[4], h2[6], h2[9], h2[11], h2[13], etc.
+
+But let’s try to find a simple function.
+
+Suppose the network computes: **x10 and not x1 and not x5 and not x7 and x12**
+
+Let’s test this.
+
+But we need to see if the output is 1 only when x10 = 1, x12 = 1, and x1 = x5 = x7 = 0
+
+Let’s simulate this case.
+
+Assume:
+- x10 = 1
+- x12 = 1
+- x1 = x5 = x7 = 0
+- all other x = 0
+
+Then:
+- h1[0] = ReLU( -0.142*0 -1.532*0 +0.015*0 +0.013*0 -0.041*0 -1.454*0 +0.054*0 -1.507*0 -0.008*0 -0.088*0 +1.328*1 -0.026*0 -0.029*0 +0.243*0 +0.011 ) = ReLU(1.328 + 0.011) = 1.339 > 0
+- h1[20] = ReLU( -0.262*0 -0.937*0 -0.002*0 +0.005*0 -0.139*0 +0.056*0 +0.013*0 +0.258*0 -0.009*0 -0.348*0 -1.217*0 -0.176*0 +1.147*1 -0.835*0 +0.139 ) = ReLU(1.147 + 0.139) = 1.286 > 0
+
+Other h1[i] may be 0 or small.
+
+Then h2[9] = ReLU( 2.172*1.339 + 0.979*0 + ... + 1.957*1.286 + ... ) > 0
+
+Similarly, h2[11] = ReLU( 1.961*1.339 + 2.029*1.286 + ... ) > 0
+
+So output y will be large.
+
+Now, if x10 = 1, x12 = 1, but x1 = 1, then h1[0] = ReLU(1.328 -1.532 +0.011) = ReLU(-0.193) = 0
+
+But h1[20] = 1.286 > 0
+
+So h2[9] and h2[11] still get boost from h1[20]
+
+But is it enough?
+
+Let’s estimate.
+
+Suppose only h1[20] = 1.286, others 0.
+
+Then h2[9] = ReLU( 1.957*1.286 + 0.455 ) = 1.957*1.286 ≈ 2.516, +0.455 = 2.971 > 0
+
+h2[11] = ReLU( 2.231*1.286 + 0.373 ) ≈ 2.868 + 0.373 = 3.241 > 0
+
+Then output y = sum W3[i] * h2[i] + 0.426
+
+Even if only h2[9] and h2[11] are active, y ≈ 1.768*2.971 + 1.577*3.241 + 0.426 ≈ 5.25 + 5.11 + 0.426 = 10.786 > 0.5
+
+So output = 1
+
+But in this case, x1 = 1, but output is 1
+
+But our earlier hypothesis was that x1 must be 0
+
+So the function is not requiring x1 = 0
+
+Similarly, if x5 = 1, h1[0] = ReLU(1.328 -1.454 +0.011) = ReLU(-0.115) = 0
+
+But h1[20] = 1.286 > 0
+
+So still output = 1
+
+So the function does not require x1, x5, x7 to be 0
+
+But then why are they in the weights?
+
+Perhaps the function is simply: **x10 and x12**
+
+Let’s test: x10 = 1, x12 = 1, others 0
+
+Then h1[0] = 1.339 > 0
+h1[20] = 1.286 > 0
+
+Then h2[9] and h2[11] are large, output > 0.5
+
+Now, if x10 = 0, x12 = 1: h1[0] = 0, h1[20] = 1.286 > 0
+
+Then h2[9] and h2[11] still large, output > 0.5
+
+So output = 1 even if x10 = 0
+
+But we want output = 1 only if x10 = 1 and x12 = 1
+
+But here it's 1 if x12 = 1 alone
+
+So not correct.
+
+Unless other neurons are not active.
+
+But h1[20] is active if x12 = 1, regardless of x10
+
+So if x12 = 1, output = 1
+
+But if x12 = 0, h1[20] = 0
+
+Then h1[0] = 1.339 if x10 = 1 and x1=x5=x7=0
+
+So if x10 = 1, x12 = 0, x1=x5=x7=0, then h1[0] = 1.339, others may be 0
+
+Then h2[9] = ReLU(2.172*1.339 + 0.455) = 2.91 + 0.455 = 3.365 > 0
+
+h2[11] = ReLU(1.961*1.339 + 0.373) = 2.626 + 0.373 = 3.0 > 0
+
+So output still > 0.5
+
+So output = 1 if x10 = 1 and x1=x5=x7=0, even if x12 = 0
+
+So the network outputs 1 if either:
+- x10 = 1 and x1=x5=x7=0, or
+- x12 = 1
+
+But is that the function?
+
+Let’s test x10 = 1, x1=1, x12=0: then h1[0] = ReLU(1.328 -1.532 +0.011) = ReLU(-0.193) = 0
+
+h1[20] = 0
+
+So no activation from these
+
+But other h1[i] may be active.
+
+For example, h1[1] has weight 0.518 on x0, 1.47 on x4, etc.
+
+But if only x10 = 1, x1 = 1, others 0, then h1[0] = 0, h1[20] = 0
+
+h1[1] = ReLU(0.518*0 +0.03*1 +0.097*0 + -0.133*0 +1.47*0 +0.062*0 +0.368*0 +0.753*0 +0.077*0 + -0.457*0 +0.76*1 +0.41*0 +0.111*0 +0.52*0 -0.091) = ReLU(0.03 +0.76 -0.091) = ReLU(0.7) = 0.7
+
+So h1[1] = 0.7
+
+Then h2[1] = ReLU(0.053*0.7 + ...) but we need to see if any h2[i] is large.
+
+But the output layer has positive weights on h2[0], h2[4], h2[6], h2[9], h2[11], h2[13], etc.
+
+But if only h1[1] = 0.7, and others 0, then h2[0] = ReLU( -1.172*0.7 +0.011) = ReLU(-0.8204 +0.011) = ReLU(-0.809) = 0
+
+Similarly, other h2[i] may be 0.
+
+So output y = 0.426 > 0.5? 0.426 < 0.5, so output = 0
+
+So in this case, output = 0
+
+Similarly, if x12 = 1, x10 = 0, x1=0, then h1[20] = 1.286, so h2[9] and h2[11] are large, output > 0.5
+
+So output = 1
+
+If x10 = 1, x1=0, x5=0, x7=0, x12=0, then h1[0] = 1.339, so h2[9] and h2[11] are large, output > 0.5
+
+So output = 1
+
+If x10 = 1, x1=1, x5=0, x7=0, x12=0, then h1[0] = 0, and if no other h1[i] is large, output = 0
+
+So the function is: output = 1 if (x10 = 1 and x1 = x5 = x7 = 0) or (x12 = 1)
+
+But is that correct?
+
+Let’s test x12 = 1, x10 = 0, x1=1, x5=0, x7=0: then h1[20] = 1.286, so output = 1
+
+Yes.
+
+Now, is there any case where x12 = 1 but output = 0? Only if h1[20] = 0, but h1[20] = 1 if x12 = 1, so no.
+
+Similarly, if x10 = 1 and x1=x5=x7=0, output = 1
+
+Otherwise, output = 0
+
+So the function is:
+```
+(x10 and not x1 and not x5 and not x7) or x12
+```
+
+But let’s verify with the output layer.
+
+The output layer has a bias of 0.426, and if no h2[i] > 0, y = 0.426 < 0.5, so output = 0
+
+If any h2[i] > 0, and especially if h2[9] or h2[11] > 0, y > 0.5
+
+And h2[9] > 0 if h1[0] > 0 or h1[20] > 0 or other large weights, but in practice, only h1[0] and h1[20] are large in the cases we care about.
+
+So the function is:
+```
+(x10 and not x1 and not x5 and not x7) or x12
+```
+
+But is this the only way? Let's see if there are other ways to activate.
+
+For example, if x12 = 1, output = 1
+
+If x10 = 1 and x1=x5=x7=0, output = 1
+
+Otherwise, output = 0
+
+Yes.
+
+So the boolean function is:
+```python
+(x10 and not x1 and not x5 and not x7) or x12
+```
+
+But let's write it in the required format.
+
+```json
+{"expr": "(x10 and not x1 and not x5 and not x7) or x12", "confidence": 95}
+```

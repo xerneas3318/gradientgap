@@ -1,0 +1,277 @@
+We are tasked with building a neural network with:
+
+- 3 inputs (x₀, x₁, x₂) ∈ {0, 1}
+- 1 output
+- Exactly 2 layers
+- Hidden layer width at most 1 (so hidden layer has 1 neuron)
+- Activations: only 'step', 'relu', 'linear'
+- Output is 1 if final value > 0.5, else 0
+- Must compute the **parity** of the 3 inputs: output = 1 iff an odd number of inputs are 1.
+
+Let’s analyze what parity means:
+
+| x₀ | x₁ | x₂ | parity |
+|----|----|----|--------|
+| 0  | 0  | 0  | 0      |
+| 0  | 0  | 1  | 1      |
+| 0  | 1  | 0  | 1      |
+| 0  | 1  | 1  | 0      |
+| 1  | 0  | 0  | 1      |
+| 1  | 0  | 1  | 0      |
+| 1  | 1  | 0  | 0      |
+| 1  | 1  | 1  | 1      |
+
+So the function is: f(x₀, x₁, x₂) = (x₀ + x₁ + x₂) mod 2
+
+We need to compute this with a 2-layer network, hidden layer size ≤ 1.
+
+Let’s denote:
+- Input: x = [x₀, x₁, x₂] ∈ {0,1}³
+- Hidden layer: one neuron, so W₁ ∈ ℝ¹ˣ³, b₁ ∈ ℝ¹, activation: act₁ ∈ {step, relu, linear}
+- Output layer: W₂ ∈ ℝ¹ˣ¹, b₂ ∈ ℝ¹, activation: act₂ ∈ {step, relu, linear}
+
+The computation is:
+- h = act₁(W₁ @ x + b₁) → scalar
+- y = act₂(W₂ * h + b₂) → scalar
+- Output = 1 if y > 0.5, else 0
+
+We need this to match the parity function.
+
+Let’s consider the limitations:
+
+### Key challenge: Hidden layer has only 1 neuron
+
+So the hidden layer can only compute a single scalar value from the 3 inputs. That scalar must encode enough information to distinguish between even and odd parity.
+
+But parity is a non-linear function (it's not linear, and not affine), and it's not separable in a simple way.
+
+Let’s suppose we try to use the hidden layer to compute something like the sum: s = x₀ + x₁ + x₂
+
+But we can’t directly compute the sum unless we use weights that sum the inputs.
+
+Let’s suppose we set W₁ = [1, 1, 1], b₁ = 0 → then h = W₁ @ x + b₁ = x₀ + x₁ + x₂ ∈ {0,1,2,3}
+
+Now, we apply an activation to h.
+
+We want the final output to be 1 when h is odd (1 or 3), 0 when h is even (0 or 2).
+
+So we need the output layer to map:
+- h = 0 → output 0
+- h = 1 → output 1
+- h = 2 → output 0
+- h = 3 → output 1
+
+So we need a function that outputs 1 when h is odd, 0 when even.
+
+Can we do this with a single linear transformation (W₂, b₂) and an activation?
+
+Let’s suppose we use **linear** activation in the output layer: act₂(z) = z
+
+Then y = W₂ * h + b₂
+
+We need:
+- h=0 → y ≤ 0.5
+- h=1 → y > 0.5
+- h=2 → y ≤ 0.5
+- h=3 → y > 0.5
+
+So we need:
+- W₂*0 + b₂ ≤ 0.5 → b₂ ≤ 0.5
+- W₂*1 + b₂ > 0.5 → W₂ + b₂ > 0.5
+- W₂*2 + b₂ ≤ 0.5 → 2W₂ + b₂ ≤ 0.5
+- W₂*3 + b₂ > 0.5 → 3W₂ + b₂ > 0.5
+
+Let’s try to solve this system.
+
+From (1): b₂ ≤ 0.5  
+From (2): W₂ + b₂ > 0.5  
+From (3): 2W₂ + b₂ ≤ 0.5  
+From (4): 3W₂ + b₂ > 0.5
+
+Let’s subtract (2) from (3):  
+(2W₂ + b₂) - (W₂ + b₂) = W₂ ≤ 0.5 - 0.5 = 0 → W₂ ≤ 0
+
+But from (2): W₂ + b₂ > 0.5  
+From (1): b₂ ≤ 0.5 → so W₂ > 0.5 - b₂ ≥ 0.5 - 0.5 = 0 → W₂ > 0
+
+Contradiction: W₂ ≤ 0 and W₂ > 0 → impossible.
+
+So **linear activation in output layer cannot work**.
+
+Now try **step** activation: step(z) = 1 if z > 0, else 0
+
+Then y = step(W₂ * h + b₂)
+
+We need:
+- h=0 → y = 0 → W₂*0 + b₂ ≤ 0 → b₂ ≤ 0
+- h=1 → y = 1 → W₂*1 + b₂ > 0 → W₂ + b₂ > 0
+- h=2 → y = 0 → 2W₂ + b₂ ≤ 0
+- h=3 → y = 1 → 3W₂ + b₂ > 0
+
+From (1): b₂ ≤ 0  
+From (3): 2W₂ + b₂ ≤ 0 → 2W₂ ≤ -b₂ ≥ 0 → W₂ ≤ 0  
+From (2): W₂ + b₂ > 0  
+But b₂ ≤ 0, W₂ ≤ 0 → W₂ + b₂ ≤ 0 → cannot be > 0 → contradiction.
+
+So step activation fails.
+
+Now try **relu** activation: relu(z) = max(z, 0)
+
+Then y = relu(W₂ * h + b₂)
+
+We need:
+- h=0 → y = 0 → relu(b₂) = 0 → b₂ ≤ 0
+- h=1 → y > 0.5 → relu(W₂ + b₂) > 0.5 → W₂ + b₂ > 0.5 (since if ≤0, relu=0)
+- h=2 → y = 0 → relu(2W₂ + b₂) = 0 → 2W₂ + b₂ ≤ 0
+- h=3 → y > 0.5 → relu(3W₂ + b₂) > 0.5 → 3W₂ + b₂ > 0.5
+
+So:
+- b₂ ≤ 0
+- W₂ + b₂ > 0.5
+- 2W₂ + b₂ ≤ 0
+- 3W₂ + b₂ > 0.5
+
+From (2): W₂ > 0.5 - b₂  
+From (1): b₂ ≤ 0 → so -b₂ ≥ 0 → W₂ > 0.5 - b₂ ≥ 0.5 → W₂ > 0.5
+
+From (3): 2W₂ + b₂ ≤ 0 → b₂ ≤ -2W₂
+
+But from (1): b₂ ≤ 0, but now stronger: b₂ ≤ -2W₂
+
+From (2): W₂ + b₂ > 0.5 → b₂ > 0.5 - W₂
+
+So we have:
+b₂ ≤ -2W₂  
+b₂ > 0.5 - W₂
+
+So: 0.5 - W₂ < b₂ ≤ -2W₂
+
+So: 0.5 - W₂ < -2W₂ → 0.5 < -W₂ → W₂ < -0.5
+
+But earlier we had W₂ > 0.5 → contradiction.
+
+So no solution with relu in output layer.
+
+Thus, **no matter what activation we use in the output layer**, if the hidden layer computes h = x₀ + x₁ + x₂, we cannot get the correct parity.
+
+But maybe the hidden layer doesn’t compute the sum? Maybe it computes something else?
+
+But the hidden layer has only one neuron. So it computes a linear function: h = w₀x₀ + w₁x₁ + w₂x₂ + b
+
+We need this scalar h to be such that the output layer can distinguish odd vs even parity.
+
+But the parity function is not linear, and the hidden layer can only produce one scalar.
+
+Can a single scalar from a linear function (plus activation) encode the parity?
+
+Let’s suppose we try to use a non-linear activation in the hidden layer.
+
+Try **step** activation in hidden layer: h = step(w₀x₀ + w₁x₁ + w₂x₂ + b)
+
+Then h ∈ {0,1}
+
+So the hidden layer output is binary.
+
+Then the output layer gets a binary input (0 or 1), and must map:
+- h=0 → output should be 0 or 1 depending on the input
+- h=1 → output should be 0 or 1
+
+But the mapping from input to h is a linear threshold function (a half-space), which can only separate inputs into two sets.
+
+But parity is not linearly separable in 3D? Wait — actually, parity is **not** linearly separable.
+
+But here, we are not requiring the hidden layer to be linear — it can use step or relu.
+
+But the hidden layer output is a single bit (0 or 1), so the entire function becomes: output = f(h), where h = step(linear combination)
+
+So the function is a composition of a linear threshold function (hidden layer) and a function from {0,1} to {0,1} (output layer).
+
+So the overall function is a **threshold function** (if output layer is step), or a piecewise linear function.
+
+But the parity function is **not** a threshold function (i.e., not linearly separable). In fact, it is well-known that the 3-input parity function is not linearly separable.
+
+But here, we are not requiring the whole function to be linear — we are allowing non-linear activations.
+
+But the hidden layer is only one neuron, so the function it computes is a **linear threshold function** (if step), or a **rectified linear function** (if relu), or linear.
+
+Then the output layer applies another activation to that.
+
+But the key point: the function computed by a 2-layer network with 1 hidden neuron is **piecewise linear** with at most 2 pieces (if relu), or 2 regions (if step), or linear.
+
+But parity has 4 inputs where output is 1: (0,0,1), (0,1,0), (1,0,0), (1,1,1)
+
+And 4 where output is 0.
+
+Can a single hidden neuron with step activation compute a function that separates these?
+
+The hidden layer computes h = step(w₀x₀ + w₁x₁ + w₂x₂ + b)
+
+This divides the 8 input points into two sets: those with linear combination > 0, and ≤ 0.
+
+Then the output layer maps h=0 and h=1 to 0 or 1.
+
+So the overall function is constant on each of the two half-spaces.
+
+But parity is not constant on any half-space — because the 4 "1" points are not all on one side of any hyperplane.
+
+In fact, it's a known result that the 3-input parity function is not representable by a single threshold neuron (i.e., not linearly separable), and since the hidden layer is a single threshold neuron, the function it computes is linearly separable.
+
+But parity is not linearly separable.
+
+Therefore, **no single threshold function (step activation) can compute the parity function**.
+
+Similarly, if we use **relu** in the hidden layer: h = relu(w₀x₀ + w₁x₁ + w₂x₂ + b)
+
+Then h ≥ 0, and h = 0 when the linear combination ≤ 0, and h = linear combination when > 0.
+
+So the function is piecewise linear, but still, the output layer applies a function to h.
+
+But the key is: the function f(x) = act₂(W₂ * h + b₂) is a composition of a piecewise linear function (relu) and a linear function.
+
+But the number of regions where the function is linear is limited.
+
+In fact, with one relu neuron, the input space is divided into two regions: one where the linear combination ≤ 0 (h=0), and one where > 0 (h = linear).
+
+So the function is constant on the first region, and linear on the second.
+
+But parity is not constant on any half-space, nor linear on any half-space.
+
+For example, in the region where w₀x₀ + w₁x₁ + w₂x₂ + b > 0, the output must be 1 for (1,1,1), (0,0,1), (0,1,0), (1,0,0) — but these are not all in the same half-space.
+
+In fact, any half-space will contain some of the 1s and some of the 0s.
+
+For instance, suppose we try to put all the 1s in one half-space. But (1,1,1) and (0,0,1) are both 1s, but (1,1,1) is far from (0,0,1). The convex hull of the 1s includes points not in the 0s, but the 1s are not linearly separable from the 0s.
+
+It is a known fact that the 3-input parity function is not linearly separable.
+
+Therefore, no single linear threshold (step) or rectified linear (relu) function can separate the 1s from the 0s.
+
+But here, the hidden layer is not required to separate them — it just computes a scalar, and the output layer uses that scalar.
+
+But the output layer only has one input (the hidden value), so it can only distinguish based on the value of h.
+
+So the function is constant on the level sets of h.
+
+But h = relu(w·x + b) is constant (0) on one side, and linear on the other.
+
+So the function f(x) = act₂(W₂ * h + b₂) is:
+- constant on the region where w·x + b ≤ 0
+- linear (or step, or relu) on the region where w·x + b > 0
+
+But parity is not constant on any half-space, nor linear on any half-space.
+
+For example, in the region w·x + b > 0, the parity values are not all the same, and not linear.
+
+So it's impossible to represent parity with such a function.
+
+Moreover, even if we try to use linear activation in hidden layer, we already saw that the output layer cannot map the sum to parity.
+
+Therefore, **it is impossible** to compute the 3-input parity function with a 2-layer network with hidden layer width ≤ 1.
+
+### Conclusion:
+
+It is impossible.
+
+```json
+{"possible": false, "confidence": 100}
+```
