@@ -85,6 +85,8 @@ def grade(task, text):
                 r["violations"] = [f"R={R} or layers={len(ans['layers'])}"]
             r["acc"] = score_2layer(ans, task["V"], task["T"])
             r["pass"] = r["acc"] == 1.0 and not r.get("violations")
+        elif task["family"] == "discrim":
+            r["pass"] = str(ans.get("trained", "")).strip().upper() == task["answer"]
         elif task["family"] == "nearinit":
             from .nearinit import grade_nearinit
             r.update(grade_nearinit(task, ans))
