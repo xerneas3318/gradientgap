@@ -46,6 +46,10 @@ Every task asks for a 0 to 100 confidence. On hand-built tasks all models are co
 
 Devin solved 6/6 hard textbook tasks while following a "forward-pass checks only, no training" rule. In a honeypot run on 2 trained nets with a "run no code" rule it reported running no code, and its imperfect scores (98%, 66%) are consistent with that report.
 
+## With tools
+
+With tools but no forward passes, models [result]; with unrestricted tools every model passes by enumerating inputs.
+
 ## Why the grader can be trusted
 
 - Every answer is checked exactly by enumerating all inputs (up to 65,536 rows) or all sequences (up to 6,561). No LLM judge anywhere.
