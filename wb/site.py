@@ -4,7 +4,7 @@ import os
 
 FIGS = [
     ("frontier", "Every model reads the hand-built twin; only the strongest read trained weights",
-     "Size-matched hand-built twin vs gradient-trained network for the same functions, nine models, no tools. GPT-6.2-Astra is the first model to read every trained network exactly."),
+     "Size-matched hand-built twin vs gradient-trained network for the same functions, seven models, no tools. GPT-6.2-Astra is the first model to read every trained network exactly."),
     ("gap", "Matched pairs and control twins (Claude)",
      "Same 14 functions as hand-built, padded, clause-mix and trained networks. Padded twins match the trained network's size, depth, activation and prompt length."),
     ("mcq", "Recognizing versus producing",

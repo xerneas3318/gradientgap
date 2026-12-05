@@ -10,7 +10,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/frontier-dark.png">
-  <img src="docs/figures/frontier-light.png" width="720" alt="Exact pass rate on size-matched hand-built twins versus gradient-trained networks for nine models. Every Claude and GPT model reads the hand-built twin (79 to 100 percent). Trained networks: 0 percent for Qwen3-30B, GPT-OSS-120B, GPT-6-Luna and Sonnet; Haiku 4, Opus 18, Fable 57, GPT-6.2-Sol 67 and GPT-6.2-Astra 100 percent.">
+  <img src="docs/figures/frontier-light.png" width="720" alt="Exact pass rate on size-matched hand-built twins versus gradient-trained networks for seven models. Every model reads the hand-built twin (79 to 100 percent). Trained networks: GPT-6-Luna and Sonnet 0, Haiku 4, Opus 18, Fable 57, GPT-6.2-Sol 67 and GPT-6.2-Astra 100 percent.">
 </picture>
 
 **Most models can read a neural network a person built, but not one that training built, even when both compute the identical function and are the same size. Only the strongest models close the gap: GPT-6.2-Astra reads 6 of 6 trained networks, Fable 5.2 16 of 28.**
@@ -167,7 +167,7 @@ GPT models were run through the Codex CLI (`wb/run.py`, model names like `codex:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/frontier-dark.png">
-  <img src="docs/figures/frontier-light.png" width="720" alt="Exact pass rate on size-matched hand-built twins versus gradient-trained networks for every model. Twins: 0 percent for the open models, 79 to 100 percent for Claude and 100 percent for GPT. Trained: 0 percent for the open models, GPT-6-Luna, Haiku and Sonnet; Opus 18, Fable 57, GPT-6.2-Sol 67 and GPT-6.2-Astra 100 percent.">
+  <img src="docs/figures/frontier-light.png" width="720" alt="Exact pass rate on size-matched hand-built twins versus gradient-trained networks for seven models: GPT-6-Luna, Haiku, Sonnet, Opus, Fable, GPT-6.2-Sol and GPT-6.2-Astra.">
 </picture>
 
 | model | padded hand-built twin (6) | gradient-trained (6) |

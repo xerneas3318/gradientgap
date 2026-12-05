@@ -61,8 +61,6 @@ def gap(t, mode):
     padded twin and trained arms were run."""
     N = None
     rows = [  # name, hand, padded, clause mix, trained, trained label
-        ("Qwen3-30B\nthinking", 11 / 14, 0 / 14, 0 / 14, 0 / 14, "0/14"),
-        ("GPT-OSS\n120B", 13 / 14, 0 / 14, 0 / 14, 0 / 14, "0/14"),
         ("GPT-6\nLuna", N, 6 / 6, N, 0 / 6, "0/6"),
         ("Haiku\n5.5", 14 / 14, 11 / 14, 13 / 14, 1 / 28, "1/28"),
         ("Sonnet\n5.5", 14 / 14, 11 / 14, 12 / 14, 0 / 28, "0/28"),
@@ -95,7 +93,7 @@ def gap(t, mode):
     for txt in lg.get_texts():
         txt.set_color(t["ink2"])
     title(fig, t, "Same functions, four kinds of network, every model",
-          "Exact pass, no tools. Claude: 14 per arm, trained over 2 samples (28). Open models: 14. GPT via Codex: 6 (two arms run).")
+          "Exact pass, no tools. Claude: 14 per arm, trained over 2 samples (28). GPT via Codex: 6 (two arms run).")
     fig.subplots_adjust(top=0.74, bottom=0.14, left=0.07, right=0.99)
     fig.savefig(os.path.join(OUT, f"gap-{mode}.png"), facecolor=t["surface"])
     plt.close(fig)
@@ -199,8 +197,7 @@ def worth(t, mode):
 
 def frontier(t, mode):
     """Padded hand-built twin vs gradient-trained, every model, as percent exact (n differs per model)."""
-    rows = [("Qwen3-30B\nthinking", 0 / 14, 0 / 14), ("GPT-OSS\n120B", 0 / 14, 0 / 14),
-            ("GPT-6\nLuna", 6 / 6, 0 / 6), ("Haiku\n5.5", 11 / 14, 1 / 28), ("Sonnet\n5.5", 11 / 14, 0 / 28),
+    rows = [("GPT-6\nLuna", 6 / 6, 0 / 6), ("Haiku\n5.5", 11 / 14, 1 / 28), ("Sonnet\n5.5", 11 / 14, 0 / 28),
             ("Opus\n5.5", 14 / 14, 5 / 28), ("Fable\n5.2", 14 / 14, 16 / 28),
             ("GPT-6.2\nSol", 6 / 6, 4 / 6), ("GPT-6.2\nAstra", 6 / 6, 6 / 6)]
     fig, ax = base(t, w=7.2, h=3.6)
@@ -222,7 +219,7 @@ def frontier(t, mode):
     for txt in lg.get_texts():
         txt.set_color(t["ink2"])
     title(fig, t, "Every model reads the hand-built twin; only the strongest read trained weights",
-          "Exact pass, no tools. Claude: 14 twins, 28 trained (2 samples). GPT via Codex: 6 and 6. Open models: 14 and 14.")
+          "Exact pass, no tools. Claude: 14 twins, 28 trained (2 samples). GPT via Codex: 6 and 6.")
     fig.subplots_adjust(top=0.70, bottom=0.17, left=0.08, right=0.99)
     fig.savefig(os.path.join(OUT, f"frontier-{mode}.png"), facecolor=t["surface"])
     plt.close(fig)
@@ -233,7 +230,7 @@ def mcq(t, mode):
     Pick: 14 trained nets (symmetric near-miss decoys). Hidden: same options, network removed.
     Write: Claude 2 samples (28), GPT via Codex 6, GPT-OSS 14."""
     N = None
-    rows = [("GPT-OSS\n120B", 8 / 14, 2 / 14, 0 / 14), ("GPT-6\nLuna", 13 / 14, N, 0 / 6),
+    rows = [("GPT-6\nLuna", 13 / 14, N, 0 / 6),
             ("Haiku\n5.5", 14 / 14, 6 / 14, 1 / 28), ("Sonnet\n5.5", 14 / 14, 8 / 14, 0 / 28),
             ("Opus\n5.5", 14 / 14, 7 / 14, 5 / 28), ("Fable\n5.2", N, N, 16 / 28),
             ("GPT-6.2\nSol", 14 / 14, N, 4 / 6), ("GPT-6.2\nAstra", 14 / 14, N, 6 / 6)]
@@ -262,7 +259,7 @@ def mcq(t, mode):
     for txt in lg.get_texts():
         txt.set_color(t["ink2"])
     title(fig, t, "Models recognize the function in trained weights but most cannot write it",
-          "Trained nets, exact. Pick: 14 nets. Write: Claude 28 (2 samples), GPT 6, GPT-OSS 14. Fable hit a usage limit.")
+          "Trained nets, exact. Pick: 14 nets. Write: Claude 28 (2 samples), GPT 6. Fable hit a usage limit.")
     fig.subplots_adjust(top=0.72, bottom=0.14, left=0.07, right=0.99)
     fig.savefig(os.path.join(OUT, f"mcq-{mode}.png"), facecolor=t["surface"])
     plt.close(fig)
