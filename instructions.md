@@ -11,4 +11,4 @@ Human contributors are welcome. AI agents are not contributors.
 
 - **No em dashes anywhere.** Do not use the em dash character or the `&mdash;` HTML entity in any file OR in any commit message (HTML, CSS, JS, markdown, content, code comments, commits). No en dashes either. Use commas, periods, colons, or plain hyphens instead.
 - **READMEs follow the Best-README-Template.** Any README written in this repository should follow the structure of https://github.com/othneildrew/Best-README-Template (about, built with, getting started, usage, roadmap, acknowledgments), adapted to the project.
-- **Commit messages stay short and simple.** Casual one-liners like `refactored dataloader` or `tweaked lr schedule`. No long bodies, no bullet lists, nothing crazy long.
+- **Agent commit messages stay minimal.** Say what changed in plain words, e.g. `refactored dataloader` or `tweaked lr schedule`. A short body is fine when it adds something, but no long write-ups, changelogs or bullet lists.
