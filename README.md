@@ -5,6 +5,7 @@
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-blue?style=flat-square&logo=python)](https://www.python.org/)
 [![NumPy](https://img.shields.io/badge/NumPy-only-013243?style=flat-square&logo=numpy)](https://numpy.org/)
 [![Grader: exact](https://img.shields.io/badge/Grader-exact%20enumeration%2C%20no%20LLM%20judge-2E7D32?style=flat-square)](#33-grading)
+[![Selftest](https://img.shields.io/badge/Selftest-447%20tasks%2C%200%20problems-2E7D32?style=flat-square)](#33-grading)
 [![Scales](https://img.shields.io/badge/Difficulty-scales%20with%20one%20config%20line-6f42c1?style=flat-square)](#6-scaling-the-difficulty)
 [![Frontier AI Evals Hackathon 2026](https://img.shields.io/badge/Frontier%20AI%20Evals%20Hackathon-Cornell%202026-b31b1b?style=flat-square)](https://frontieraievals.com/)
 
@@ -99,7 +100,7 @@ The model receives the network as JSON and returns a boolean expression over `x0
 ### 3.3 Grading
 
 - Every answer is checked exactly by enumerating all inputs (up to 65,536 rows) or all sequences (up to 6,561). No language model is used as a judge.
-- `python3 -m wb.selftest` verifies, for every task file, that a reference answer passes and a wrong answer fails.
+- `python3 -m wb.selftest` verifies, for every task file, that a reference answer passes and a wrong answer fails: 447 tasks pass with 0 problems (2 NearInit tasks that no model solved have no stored reference and are skipped).
 - Impossible specifications carry written proofs and, where the space is finite, a brute-force check.
 - Ground truth for a trained network is its own truth table, verified equal to the target. Output margins are 1.9 to 4.6, and every truth table survives rounding weights to 2 decimals.
 - A red-team pass found one grader bug (a missing "possible" verdict passed impossible specifications); after the fix, old and new graders agree on all 335 affected saved answers, and no published result changed.
