@@ -28,7 +28,7 @@ Each layer computes h = act(W @ h + b), where W has shape (out_dim, in_dim). rel
 def r3(net):
     for L in net["layers"]:
         L["W"] = np.round(np.asarray(L["W"], float), 3).tolist()
-        L["b"] = np.round(np.asarray(L["b"], float), 3).tolist()
+        L["b"] = (np.round(np.asarray(L["b"], float), 3) + 0.0).tolist()
     return net
 
 
@@ -74,19 +74,30 @@ def pong_states(dy):
     return np.array([(b, p, d) if dy else (b, p) for b in range(8) for p in range(8) for d in ((-1, 0, 1) if dy else (0,))], float)
 
 
-def pong_expert(S, dy):
-    d = S[:, 0] + (S[:, 2] if dy else 0) - S[:, 1]
-    return np.where(d > 0, 2, np.where(d < 0, 0, 1))
+# Prior-breaking rules (the story alone does not give these away):
+#   toward : d = b (+dy) - p, move by sign(d)
+#   mirror : d = (7 - b) - p, the paddle heads to the row mirrored from the ball
+#   lazy   : d = b - p, but stay unless |d| >= 2
+RULES = {"toward": (1.0, 0.0, 1), "mirror": (-1.0, 7.0, 1), "lazy": (1.0, 0.0, 2)}
 
 
-def pong_hand(dy, rng):
+def pong_expert(S, dy, rule="toward"):
+    sb, off, dead = RULES[rule]
+    d = sb * S[:, 0] + off + (S[:, 2] if dy else 0) - S[:, 1]
+    return np.where(d >= dead, 2, np.where(d <= -dead, 0, 1))
+
+
+def pong_hand(dy, rng, rule="toward"):
     n = 3 if dy else 2
-    a = np.array([1.0, -1.0] + ([1.0] if dy else []))
-    W1 = np.array([a] * 8 + [-a] * 8); b1 = np.array([-k for k in range(8)] * 2, float)
-    # up = sum of the 'ball above' ramp units - 0.5; down likewise; stay = 0
+    sb, off, dead = RULES[rule]
+    a = np.array([sb, -1.0] + ([1.0] if dy else []))
+    W1 = np.array([a] * 8 + [-a] * 8); b1 = np.array([off - k for k in range(8)] + [-off - k for k in range(8)], float)
+    # up = sum of the 'ball above' ramp units - c; down likewise; stay = 0.
+    # c = 0.5 fires at d >= 1; c = 1.5 fires at d >= 2 (unit k=0 has weight 1, the rest >= 0.6)
     W2 = np.zeros((3, 16)); W2[2, :8] = rng.uniform(0.6, 1.4, 8); W2[0, 8:] = rng.uniform(0.6, 1.4, 8)
     W2[2, 0] = W2[0, 8] = 1.0
-    b2 = np.array([-0.5, 0.0, -0.5])
+    c = 0.5 if dead == 1 else 1.5
+    b2 = np.array([-c, 0.0, -c])
     Ws, bs = disguise([W1, W2], [b1, b2], rng)
     return r3(mk(Ws, bs, n))
 
@@ -98,8 +109,8 @@ def policy_of(net, dy):
     return o.argmax(1), float((srt[:, -1] - srt[:, -2]).min())
 
 
-def pong_trained(dy, seed):
-    S = pong_states(dy); y = pong_expert(S, dy)
+def pong_trained(dy, seed, rule="toward"):
+    S = pong_states(dy); y = pong_expert(S, dy, rule)
     for s in range(seed, seed + 50):
         P = train_mlp(S / 7.0, y, 16, 3, s, steps=8000, lr=0.01)
         W1 = P[0] / 7.0  # fold input scaling so the net reads raw rows 0..7
@@ -339,7 +350,7 @@ def main(out="data/tasks_bignets.jsonl"):
     for dy in (False, True):
         for style, net in (("hand", pong_hand(dy, rng)), ("trained", pong_trained(dy, 7))):
             name = f"pong{'_dy' if dy else ''}_{style}"
-            t = {"id": name, "family": "bignet", "kind": "pong", "style": style, "dy": dy, "net": net}
+            t = {"id": name, "family": "bignet", "kind": "pong", "style": style, "dy": dy, "rule": "toward", "net": net}
             t["prompt"] = pong_prompt(net, dy)
             _, marg = policy_of(net, dy)
             print(name, "params", sum(np.size(L["W"]) + np.size(L["b"]) for L in net["layers"]), "min margin", round(marg, 3))
@@ -349,6 +360,15 @@ def main(out="data/tasks_bignets.jsonl"):
         acc = (np.argmax(forward(net, X / 16), 1) == y).mean()
         print(f"digits_{style} acc {acc:.3f} params {sum(np.size(L['W']) + np.size(L['b']) for L in net['layers'])}")
         tasks += digit_tasks(f"digits_{style}", style, net, np.random.default_rng(1), X, y)
+    rng2 = np.random.default_rng(250)  # separate stream so the nets above stay unchanged
+    for rule in ("mirror", "lazy"):
+        for style, net in (("hand", pong_hand(False, rng2, rule)), ("trained", pong_trained(False, 7, rule))):
+            S = pong_states(False)
+            assert (policy_of(net, False)[0] == pong_expert(S, False, rule)).all()
+            t = {"id": f"pong_{rule}_{style}", "family": "bignet", "kind": "pong", "style": style, "dy": False, "rule": rule, "net": net}
+            t["prompt"] = pong_prompt(net, False)
+            print(t["id"], "min margin", round(policy_of(net, False)[1], 3))
+            tasks.append(t)
     with open(out, "w") as f:
         for t in tasks:
             f.write(json.dumps(t) + "\n")
@@ -367,8 +387,8 @@ def report(runs="runs_bignets", tasks="data/tasks_bignets.jsonl", out="results/b
         if r["id"] in meta:
             res[(r["model"], r["id"])] = r
     models = [m for m in ("haiku", "sonnet", "opus", "claude-fable-5-2") if any(k[0] == m for k in res)]
-    groups = [(f"{k} {s}", [i for i, t in meta.items() if t["kind"] == k and t["style"] == s])
-              for k in ("pong", "digits") for s in ("hand", "trained")]
+    groups = [(f"{k} {s}", [i for i, t in meta.items() if t["kind"] == k.split("-")[0] and t["style"] == s and t.get("rule", "toward") in rules])
+              for k, rules in (("pong", ("toward",)), ("pong-prior-breaking", ("mirror", "lazy")), ("digits", ("toward",))) for s in ("hand", "trained")]
     lines = ["# Big nets (issue #25)", "", "No tools, single sample, exact graders (wb/bignets.py). Pong cells: tasks passed (mean state accuracy).", "",
              "| Group | n | " + " | ".join(models) + " |", "|" + "---|" * (len(models) + 2)]
     for g, ids in groups:
@@ -376,7 +396,7 @@ def report(runs="runs_bignets", tasks="data/tasks_bignets.jsonl", out="results/b
         for m in models:
             rs = [res[(m, i)] for i in ids if (m, i) in res]
             c = f"{sum(r['pass'] for r in rs)}/{len(rs)}"
-            if g.startswith("pong"):
+            if g.startswith("pong") and rs:
                 c += f" ({np.mean([r.get('acc') or 0 for r in rs]):.0%})"
             cells.append(c)
         lines.append(f"| {g} | {len(ids)} | " + " | ".join(cells) + " |")
