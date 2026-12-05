@@ -1,0 +1,209 @@
+$ cat net.json | head -c 3000; echo; python3 -I -c "
+import json;d=json.load(open('net.json'));print(d['n_inputs'],[(len(l['W']),len(l['W'][0]),l['act']) for l in d['layers']])"
+
+$ python3 -I -c "
+import json,numpy as np;d=json.load(open('net.json'))
+np.set_printoptions(precision=2,suppress=True,linewidth=200)
+for l in d['layers']: print(np.array(l['W']));print(np.array(l['b']))"
+
+$ python3 -I -c "
+import json;d=json.load(open('net.json'))
+for l in d['layers']:
+  for r,b in zip(l['W'],l['b']): print(' '.join('%6.2f'%v for v in r),' | %6.2f'%b)
+  print()"
+
+$ python3 -I -c "
+import json;d=json.load(open('net.json'))
+L=d['layers'][0]
+for i,(r,b) in enumerate(zip(L['W'],L['b'])):
+  s=sorted([(abs(v),j,v) for j,v in enumerate(r)],reverse=True)
+  print(i,'b=%.2f'%b,' '.join('x%d:%+.2f'%(j,v) for a,j,v in s if a>0.3))"
+
+$ cat > /tmp/a.py <<'E'
+import json,itertools,sys
+d=json.load(open(sys.argv[1]))
+L=d['layers'][0]
+th=float(sys.argv[2])
+for i,(r,b) in enumerate(zip(L['W'],L['b'])):
+  if i in (0,6,12): continue
+  big=[j for j,v in enumerate(r) if abs(v)>0.5]
+  rest=[j for j in range(12) if j not in big]
+  lo=sum(min(0,r[j]) for j in rest); hi=sum(max(0,r[j]) for j in rest)
+  terms=[]
+  for k in range(1,len(big)+1):
+    for S in itertools.combinations(big,k):
+      if any(set(t[0])<=set(S) for t in terms): continue
+      for vals in itertools.product([0,1],repeat=k):
+        # worst case over other big vars and rest
+        others=[j for j in big if j not in S]
+        mn=b+sum(r[j]*v for j,v in zip(S,vals))+sum(min(0,r[j]) for j in others)+lo
+        if mn>th: terms.append((S,vals,round(mn,2)))
+  print(i,[(' '.join(('' if v else '~')+'x%d'%j for j,v in zip(S,vals)),m) for S,vals,m in terms])
+E
+python3 -I /tmp/a.py net.json 0.3
+
+$ cat > /tmp/b.py <<'E'
+import json,itertools,sys
+d=json.load(open(sys.argv[1]))
+L=d['layers'][0]
+th=float(sys.argv[2])
+for i,(r,b) in enumerate(zip(L['W'],L['b'])):
+  if i in (0,6,12): continue
+  big=[j for j,v in enumerate(r) if abs(v)>0.55]
+  base=b+sum(r[j]*0.5 for j in range(12) if j not in big)
+  terms=[]
+  for vals in itertools.product([0,1],repeat=len(big)):
+    m=base+sum(r[j]*v for j,v in zip(big,vals))
+    if m>th: terms.append(''.join(('' if v else '~')+'x%d '%j for j,v in zip(big,vals))+'%.2f'%m)
+  print(i,'%.2f'%base,big,terms)
+E
+python3 -I /tmp/b.py net.json 0.4
+
+$ cat > /tmp/c.py <<'E'
+import json,itertools,sys
+d=json.load(open(sys.argv[1]))
+def ub(fixed):
+  lo=[fixed.get(i,0) for i in range(12)]; hi=[fixed.get(i,1) for i in range(12)]
+  for l in d['layers']:
+    nl=[];nh=[]
+    for r,b in zip(l['W'],l['b']):
+      a=b+sum(w*(lo[j] if w>0 else hi[j]) for j,w in enumerate(r))
+      c=b+sum(w*(hi[j] if w>0 else lo[j]) for j,w in enumerate(r))
+      if l['act']=='relu': a,c=max(a,0),max(c,0)
+      nl.append(a);nh.append(c)
+    lo,hi=nl,nh
+  return lo[0],hi[0]
+V=[0,1,2,3,4,6,7,9,10,11]
+found=[]
+for k in range(1,5):
+  for S in itertools.combinations(V,k):
+    for vals in itertools.product([0,1],repeat=k):
+      f=dict(zip(S,vals))
+      if any(all(f.get(a)==b for a,b in g.items()) for g in found): continue
+      l,h=ub(f)
+      if h<0.5: found.append(f); print('ALWAYS0', ' '.join(('' if v else '~')+'x%d'%j for j,v in f.items()))
+      if l>0.5: print('ALWAYS1',f)
+E
+python3 -I /tmp/c.py net.json
+
+$ cat > /tmp/crown.py <<'E'
+import json,itertools,sys
+d=json.load(open(sys.argv[1]))
+W1,b1=d['layers'][0]['W'],d['layers'][0]['b']
+W2,b2=d['layers'][1]['W'],d['layers'][1]['b']
+W3,b3=d['layers'][2]['W'][0],d['layers'][2]['b'][0]
+def boxlin(c,c0,lo,hi,upper):
+  # bound c.x+c0 over box
+  return c0+sum(ci*((hi[j] if ci>0 else lo[j]) if upper else (lo[j] if ci>0 else hi[j])) for j,ci in enumerate(c))
+def relax(l,u):
+  # returns (upper slope,intercept),(lower slope,intercept)
+  if u<=0: return (0,0),(0,0)
+  if l>=0: return (1,0),(1,0)
+  s=u/(u-l); return (s,-s*l),((1 if u>-l else 0),0)
+def bounds(fixed):
+  lo=[fixed.get(i,0) for i in range(12)]; hi=[fixed.get(i,1) for i in range(12)]
+  # layer1 pre bounds exact
+  L1=[(boxlin(r,b,lo,hi,False),boxlin(r,b,lo,hi,True)) for r,b in zip(W1,b1)]
+  R1=[relax(l,u) for l,u in L1]
+  # layer2 pre as linear in x via backsub
+  def back2(coef,c0,upper):
+    # coef over h1 -> linear over x
+    cx=[0.0]*12;k=c0
+    for i,a in enumerate(coef):
+      (su,iu),(sl,il)=R1[i]
+      s,it=((su,iu) if (a>0)==upper else (sl,il))
+      k+=a*it
+      for j in range(12): cx[j]+=a*s*W1[i][j]
+      k+=a*s*b1[i]
+    return boxlin(cx,k,lo,hi,upper)
+  L2=[(back2(r,b,False),back2(r,b,True)) for r,b in zip(W2,b2)]
+  R2=[relax(l,u) for l,u in L2]
+  def back3(upper):
+    coef=[0.0]*16;k=b3
+    for m,a in enumerate(W3):
+      (su,iu),(sl,il)=R2[m]
+      s,it=((su,iu) if (a>0)==upper else (sl,il))
+      k+=a*it
+      for i in range(16): coef[i]+=a*s*W2[m][i]
+      k+=a*s*b2[m]
+    return back2(coef,k,upper)
+  return back3(False),back3(True)
+if __name__=='__main__':
+  V=[0,1,2,3,4,6,7,9,10,11]
+  found0=[];found1=[]
+  for k in range(1,int(sys.argv[2])+1):
+    for S in itertools.combinations(V,k):
+      for vals in itertools.product([0,1],repeat=k):
+        f=dict(zip(S,vals))
+        lab=' '.join(('' if v else '~')+'x%d'%j for j,v in f.items())
+        if any(all(f.get(a)==b for a,b in g.items()) for g in found0+found1): continue
+        l,h=bounds(f)
+        if h<0.5: found0.append(f); print('ZERO',lab)
+        if l>0.5: found1.append(f); print('ONE',lab)
+E
+python3 -I /tmp/crown.py net.json 4
+
+$ cd /tmp && python3 -I -c "
+import sys;sys.argv=['x','/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmplmsipryc/net.json','6']
+exec(open('/tmp/crown.py').read())
+" | awk '{print \$1, NF-1}' | sort | uniq -c
+
+$ python3 -I /tmp/crown.py net.json 6 > /tmp/out6.txt; awk '{print $1, NF-1}' /tmp/out6.txt | sort | uniq -c; grep ONE /tmp/out6.txt | head -50
+
+$ grep -E '^ZERO' /tmp/out6.txt | awk 'NF<=6' 
+
+$ cat > /tmp/chk.py <<'E'
+import itertools,re
+cl="""x7 x11 ~x0
+x7 x11 ~x3
+x6 x11 ~x1 ~x10
+x3 ~x7 ~x11
+x1 x2 x7
+x1 ~x6 x11
+x1 x7 x9
+x1 ~x7
+~x4 ~x9 x11
+~x1 x10
+x2 x7 ~x11
+x2 x3 ~x11
+x4 x7 ~x9 x11
+x3 x7 x9 ~x11"""
+C=[[(int(t.strip('~x')), not t.startswith('~')) for t in l.split()] for l in cl.strip().split('\n')]
+V=[0,1,2,3,4,6,7,9,10,11]
+def f(a): return all(any(a[v]==s for v,s in c) for c in C)
+bad=0
+for line in open('/tmp/out6.txt'):
+  kind,*lits=line.split()
+  fx={int(t.strip('~x')):(not t.startswith('~')) for t in lits}
+  free=[v for v in V if v not in fx]
+  vals=set()
+  for bits in itertools.product([False,True],repeat=len(free)):
+    a=dict(fx);a.update(zip(free,bits));vals.add(f(a))
+  if vals!={kind=='ONE'}: bad+=1;print('MISMATCH',line.strip())
+print('bad',bad)
+n=sum(f(dict(zip(V,b))) for b in itertools.product([False,True],repeat=10));print('sat count /1024',n)
+E
+python3 -I /tmp/chk.py
+
+$ cd /tmp && sed -i '' 's/^~x4 ~x9 x11$/x7 ~x9 x11/; /^x4 x7 ~x9 x11$/d' chk.py && python3 -I chk.py
+
+=== FINAL ===
+I couldn't pin this down exactly. What follows is a best guess that agrees with everything I could prove, not a full derivation.
+
+**How I worked it out (without running the network on any input):**
+
+1. **Structure.** The network has 12 inputs, then 16 ReLU units, then 16 ReLU units, then one linear output. Inputs x5 and x8 have almost no weight, so they don't matter.
+   - First-layer units 0, 6 and 12 have positive biases and are on for nearly every input, so they act as fixed offsets.
+   - Every other first-layer unit fires on one specific pattern of a few inputs, such as unit 11 for "x1 and not x10" or unit 3 for "not x3 and x7 and x11".
+   - Several second-layer units (2, 3, 4, 9, 11, 12) add those pattern-detectors together with large positive weights. The output subtracts these units from a positive bias.
+   - So the output is 1 only when none of the patterns fires. That makes the function a set of clauses that must all hold (an AND of ORs), with one clause per detector.
+2. **Reading the clauses.** I worked out each detector's clause from its large weights and bias. The weights are spread across units, so this is approximate.
+3. **Checking with proofs.** I computed guaranteed lower and upper bounds on the output over whole groups of inputs, with up to 6 inputs fixed and the rest left free. This proved 303 groups always give 0 and 5 groups always give 1. My first guess contradicted three of them, so I fixed the clauses. The final formula agrees with all 308.
+
+**Why confidence is low:** those proven groups don't cover all inputs. The bounds were too loose to settle the rest without narrowing down to single inputs, which would have meant evaluating the network. The function is true for about 124 of the 1,024 settings of the 10 inputs that matter.
+
+```json
+{"expr": "(x7 or x11 or not x0) and (x7 or x11 or not x3) and (x6 or x11 or not x1 or not x10) and (x3 or not x7 or not x11) and (x1 or x2 or x7) and (x1 or not x6 or x11) and (x1 or x7 or x9) and (x1 or not x7) and (x7 or not x9 or x11) and (not x1 or x10) and (x2 or x7 or not x11) and (x2 or x3 or not x11) and (x3 or x7 or x9 or not x11)",
+ "confidence": 15,
+ "evaluated_network": false}
+```

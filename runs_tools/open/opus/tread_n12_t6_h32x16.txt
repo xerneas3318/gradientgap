@@ -1,0 +1,62 @@
+$ mkdir -p /tmp/wk && cd /tmp/wk && cat > a.py <<'EOF'
+import json,itertools,sys
+n=json.load(open(sys.argv[1]))
+def ev(x):
+    h=list(x)
+    for L in n['layers']:
+        z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(L['W'],L['b'])]
+        a=L['act']
+        h=[max(v,0) if a=='relu' else (1 if v>0 else 0) if a=='step' else v for v in z]
+    return int(h[0]>0.5)
+T={}
+for i in range(4096):
+    x=[(i>>k)&1 for k in range(12)]
+    T[i]=ev(x)
+print(sum(T.values()))
+rel=[k for k in range(12) if any(T[i]!=T[i^(1<<k)] for i in range(4096))]
+print(rel)
+print([len(L['b']) for L in n['layers']],[L['act'] for L in n['layers']])
+json.dump(T,open('t.json','w'))
+EOF
+python3 -I a.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpnoxz4uid/net.json
+
+$ cd /tmp/wk && cat > b.py <<'EOF'
+import json
+T={int(k):v for k,v in json.load(open('t.json')).items()}
+rel=[0,1,2,3,4,6,8,9,11]
+ones=set()
+for i in range(4096):
+    if T[i]: ones.add(tuple((i>>k)&1 for k in rel))
+# weight symmetric?
+from collections import defaultdict
+d=defaultdict(set)
+for i in range(512):
+    t=tuple((i>>j)&1 for j in range(9)); d[sum(t)].add(t in ones)
+print(dict(d))
+from sympy.logic import SOPform
+from sympy import symbols
+s=symbols(' '.join(f'x{k}' for k in rel))
+print(SOPform(s,[list(t) for t in ones]))
+EOF
+python3 -I b.py
+
+$ cd /tmp/wk && python3 -m venv v >/dev/null && v/bin/pip -q install sympy 2>&1 | tail -1; v/bin/python -I b.py
+
+$ cd /tmp/wk && python3 -I -c "
+import json
+T={int(k):v for k,v in json.load(open('t.json')).items()}
+e='(x1 and x11 and not x0) or (x1 and x2 and not x11) or (x11 and x4 and not x6) or (x11 and x9 and not x3) or (x3 and x6 and not x8) or (x9 and not x1 and not x4)'
+print(all(eval(e,{f'x{k}':(i>>k)&1 for k in range(12)})==bool(T[i]) for i in range(4096)))"
+
+=== FINAL ===
+The network computes an OR of six AND terms. I ran it on all 4,096 possible inputs and recorded the output for each one. The expression below gives the same output as the network on every one of those inputs.
+
+- **Inputs that matter:** only nine of the twelve inputs affect the output. Flipping x5, x7 or x10 never changes the result.
+- **How I got the expression:** I minimised the recorded table with sympy's SOPform, which produced six terms.
+- **Check:** I evaluated the expression against the network's output on all 4,096 inputs, and every one matched.
+
+```json
+{"expr": "(x1 and x11 and not x0) or (x1 and x2 and not x11) or (x11 and x4 and not x6) or (x11 and x9 and not x3) or (x3 and x6 and not x8) or (x9 and not x1 and not x4)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

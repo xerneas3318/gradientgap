@@ -1,0 +1,118 @@
+$ cat net.json | head -c 4000; echo; python3 -c "import json;d=json.load(open('net.json'));print(d['n_inputs']);[print(len(l['W']),len(l['W'][0]),l['act'],l['b']) for l in d['layers']]"
+
+$ mkdir -p /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpi0_iwzul/work && cat > /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpi0_iwzul/work/eval.py <<'EOF'
+import json, itertools
+d = json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpi0_iwzul/net.json'))
+def run(x):
+    h = list(x)
+    for L in d['layers']:
+        z = [sum(w*v for w, v in zip(row, h)) + b for row, b in zip(L['W'], L['b'])]
+        if L['act'] == 'relu': h = [max(t, 0.0) for t in z]
+        elif L['act'] == 'step': h = [1.0 if t > 0 else 0.0 for t in z]
+        else: h = z
+    return 1 if h[0] > 0.5 else 0, h[0]
+tt = {}
+margins = []
+for bits in itertools.product([0,1], repeat=12):
+    out, raw = run(bits)
+    tt[bits] = out
+    margins.append(abs(raw - 0.5))
+print("ones:", sum(tt.values()), "of 4096")
+print("min |raw-0.5| margin:", min(margins))
+json.dump({''.join(map(str,k)): v for k, v in tt.items()}, open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpi0_iwzul/work/tt.json','w'))
+# check dependence on each variable
+for i in range(12):
+    dep = sum(1 for b in tt if tt[b] != tt[b[:i]+(1-b[i],)+b[i+1:]])
+    print(f"x{i} flips: {dep}")
+EOF
+python3 -I /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpi0_iwzul/work/eval.py
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpi0_iwzul/work && cat > min.py <<'EOF'
+import json, itertools
+from sympy import symbols
+from sympy.logic import SOPform, POSform
+from sympy.logic.boolalg import to_dnf
+tt = json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpi0_iwzul/work/tt.json'))
+X = symbols('x0:12')
+rel = [1,2,3,4,5,6,8,9,10]
+minterms = []
+for bits, v in tt.items():
+    if v and bits[0]==bits[7]==bits[11]=='0' or False: pass
+ones = []
+for bits, v in tt.items():
+    if v == 1 and bits[0]=='0' and bits[7]=='0' and bits[11]=='0':
+        m = [int(bits[i]) for i in rel]
+        ones.append(int(''.join(map(str,m)),2))
+print("ones over 9 vars:", len(ones))
+from sympy.logic.boolalg import SOPform
+vars9 = [X[i] for i in rel]
+expr = SOPform(vars9, [[int(c) for c in format(m,'09b')] for m in ones])
+print(expr)
+# verify
+import sympy
+ok = True
+for bits, v in tt.items():
+    env = {X[i]: bool(int(bits[i])) for i in range(12)}
+    if bool(expr.subs(env)) != bool(v): ok = False; break
+print("verified equal on all 4096:", ok)
+EOF
+python3 -I min.py 2>&1 | tail -5
+
+$ cat > qm.py <<'EOF'
+import json, itertools
+tt = json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpi0_iwzul/work/tt.json'))
+rel = [1,2,3,4,5,6,8,9,10]
+n = len(rel)
+ones = set()
+for bits, v in tt.items():
+    if v and bits[0]=='0' and bits[7]=='0' and bits[11]=='0':
+        ones.add(int(''.join(bits[i] for i in rel),2))
+# prime implicants: term = (value, mask) where mask bits = don't care
+cur = {(m, 0) for m in ones}
+primes = set()
+while cur:
+    nxt = set(); used = set()
+    lst = list(cur)
+    for a, b in itertools.combinations(lst, 2):
+        if a[1] != b[1]: continue
+        d = a[0] ^ b[0]
+        if d and (d & (d-1)) == 0:
+            nxt.add((a[0] & ~d, a[1] | d)); used.add(a); used.add(b)
+    primes |= (cur - used)
+    cur = nxt
+def covers(t, m):
+    return (m & ~t[1]) == (t[0] & ~t[1])
+# greedy-ish set cover, choose essential then greedy
+uncovered = set(ones); chosen = []
+while uncovered:
+    best = max(primes, key=lambda t: (sum(1 for m in uncovered if covers(t,m)), -bin(t[1]).count('1')))
+    chosen.append(best)
+    uncovered = {m for m in uncovered if not covers(best,m)}
+def term_str(t):
+    lits = []
+    for k in range(n):
+        bitpos = n-1-k
+        if (t[1]>>bitpos)&1: continue
+        name = f"x{rel[k]}"
+        lits.append(name if (t[0]>>bitpos)&1 else f"not {name}")
+    return "(" + " and ".join(lits) + ")" if lits else "True"
+expr = " or ".join(term_str(t) for t in chosen)
+print("terms:", len(chosen))
+print(expr)
+# verify on full 4096 (x0,x7,x11 ignored)
+env_ok = True
+for bits, v in tt.items():
+    e = eval(expr, {}, {f"x{i}": bool(int(bits[i])) for i in range(12)})
+    if bool(e) != bool(v): env_ok = False; break
+print("matches network on all 4096 inputs:", env_ok)
+EOF
+python3 -I qm.py
+
+=== FINAL ===
+The network computes a 4-term DNF over x1–x6, x8, x9, x10, and x0, x7, x11 have no effect. I checked the expression against the network's output on all 4096 inputs, and it matches every one.
+
+```json
+{"expr": "(not x3 and x8 and x10) or (x1 and x2 and x3) or (not x1 and x6 and x9) or (x1 and x4 and not x5)",
+  "confidence": 100,
+  "evaluated_network": true}
+```

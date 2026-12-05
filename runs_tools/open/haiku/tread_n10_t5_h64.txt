@@ -1,0 +1,107 @@
+$ ls -la && python3 -I -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for i,l in enumerate(d['layers']):
+    print('layer',i,'act',l['act'],'shape',len(l['W']),len(l['W'][0]))
+    print('W',l['W'])
+    print('b',l['b'])
+"
+
+$ mkdir -p /tmp/evalnet && cat > /tmp/evalnet/run.py <<'EOF'
+import json, itertools, sys
+d=json.load(open(sys.argv[1]))
+def act(a,z):
+    if a=='relu': return [max(v,0.0) for v in z]
+    if a=='step': return [1.0 if v>0 else 0.0 for v in z]
+    return z
+tt={}
+for bits in itertools.product([0,1],repeat=d['n_inputs']):
+    h=list(bits)
+    for L in d['layers']:
+        z=[sum(w*x for w,x in zip(row,h))+b for row,b in zip(L['W'],L['b'])]
+        h=act(L['act'],z)
+    tt[bits]= 1 if h[0]>0.5 else 0
+print('ones',sum(tt.values()))
+import pickle; pickle.dump(tt,open('/tmp/evalnet/tt.pkl','wb'))
+# check simple candidates: print minimal-ish structure
+ones=[b for b,v in tt.items() if v]
+for b in ones[:40]: print(b)
+EOF
+python3 -I /tmp/evalnet/run.py net.json | head -50
+
+$ cd /tmp/evalnet && python3 -I -c "
+import pickle,itertools
+tt=pickle.load(open('tt.pkl','rb'))
+n=10
+# relevant variables
+rel=[]
+for i in range(n):
+    dep=any(tt[b]!=tt[b[:i]+(1-b[i],)+b[i+1:]] for b in tt)
+    if dep: rel.append(i)
+print('relevant',rel)
+# Quine-McCluskey style: find prime implicants for ones
+def covers(imp,b):
+    return all(imp[i]=='-' or imp[i]==b[i] for i in range(n))
+ones=[b for b in tt if tt[b]]
+zeros=[b for b in tt if not tt[b]]
+# greedy: check if function equals sympy minimal form
+import sympy as sp
+xs=sp.symbols('x0:10')
+mins=[]
+terms=[sp.And(*[xs[i] if b[i] else sp.Not(xs[i]) for i in range(n)]) for b in ones]
+" 2>&1 | head; python3 -I -c "import sympy; print(sympy.__version__)"
+
+$ cd /tmp/evalnet && cat > qm.py <<'EOF'
+import pickle,itertools
+tt=pickle.load(open('tt.pkl','rb'))
+n=10
+ones=set(b for b in tt if tt[b])
+# iterative merging over strings with '-'
+cur=set(''.join(map(str,b)) for b in ones)
+primes=set()
+while cur:
+    nxt=set(); used=set()
+    lst=list(cur)
+    for a,b in itertools.combinations(lst,2):
+        diff=[i for i in range(n) if a[i]!=b[i]]
+        if len(diff)==1 and a[diff[0]]!='-' and b[diff[0]]!='-':
+            m=a[:diff[0]]+'-'+a[diff[0]+1:]
+            nxt.add(m); used.add(a); used.add(b)
+    primes |= (cur-used)
+    cur=nxt
+def fits(p,m): return all(p[i]=='-' or p[i]==m[i] for i in range(n))
+mins=[''.join(map(str,b)) for b in ones]
+# greedy set cover, prefer fewest literals
+chosen=[]; unc=set(mins)
+primes=sorted(primes,key=lambda p:p.count('-'),reverse=True)
+while unc:
+    best=max(primes,key=lambda p:(sum(1 for m in unc if fits(p,m)), p.count('-')))
+    chosen.append(best); unc={m for m in unc if not fits(best,m)}
+def term(p):
+    lits=[]
+    for i,c in enumerate(p):
+        if c=='1': lits.append(f'x{i}')
+        elif c=='0': lits.append(f'not x{i}')
+    return '('+' and '.join(lits)+')'
+expr=' or '.join(term(p) for p in chosen)
+print(len(chosen),'terms')
+print(expr)
+# verify
+import ast
+env=lambda b:{f'x{i}':bool(b[i]) for i in range(n)}
+ok=all(eval(expr,{},env(b))==bool(tt[b]) for b in tt)
+print('verified',ok)
+EOF
+python3 -I qm.py
+
+=== FINAL ===
+The network computes a 5-term DNF that I verified against the network's output on all 1024 inputs.
+
+The network has two layers: 64 ReLU units, then one linear output unit. Its output is 1 when the value exceeds 0.5. I enumerated every input and got 480 ones. The output doesn't depend on x2. I minimized the truth table with a Quine–McCluskey-style procedure and checked the resulting expression against the network's output for all 1024 inputs, with zero mismatches. Because the check was exhaustive, the equivalence is exact.
+
+```json
+{"expr": "(x1 and x4 and x8) or (x0 and not x4 and x7) or (x0 and x3 and not x9) or (x1 and x6 and x9) or (x5 and x7 and x9)",
+  "confidence": 100,
+  "evaluated_network": true}
+```

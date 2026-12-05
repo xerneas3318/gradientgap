@@ -1,0 +1,99 @@
+$ mkdir -p /tmp/s && cat > /tmp/s/a.py <<'EOF'
+import json,itertools,sys
+n=json.load(open(sys.argv[1]))
+def f(x):
+    h=list(x)
+    for L in n['layers']:
+        z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(L['W'],L['b'])]
+        a=L['act']
+        h=[max(v,0) if a=='relu' else (1 if v>0 else 0) if a=='step' else v for v in z]
+    return h[0]>0.5
+N=n['n_inputs']
+T=[x for x in itertools.product([0,1],repeat=N) if f(x)]
+print(N,len(T),[len(L['b']) for L in n['layers']])
+# relevant vars
+for i in range(N):
+    S=set(T); dep=any((tuple(x[:i])+(1-x[i],)+tuple(x[i+1:]) in S)!=True for x in T)
+    print(i,dep,end='; ')
+print()
+for t in T[:40]: print(''.join(map(str,t)))
+EOF
+python3 -I /tmp/s/a.py net.json
+
+$ cat > /tmp/s/b.py <<'EOF'
+import json
+n=json.load(open('net.json'))
+for L in n['layers']:
+    for r,b in zip(L['W'],L['b']): print([round(w,2) for w in r],round(b,2))
+EOF
+python3 -I /tmp/s/b.py
+
+$ cat >> /tmp/s/a.py <<'EOF'
+from sympy import symbols
+from sympy.logic import SOPform, POSform
+V=[0,1,2,3,5,6,7,8,9,10,11]
+S=symbols(' '.join(f'x{i}' for i in V))
+mins=sorted({tuple(x[i] for i in V) for x in T})
+print(SOPform(S,[list(m) for m in mins]))
+print(POSform(S,[list(m) for m in mins]))
+EOF
+python3 -I /tmp/s/a.py net.json | tail -2
+
+$ cat > /tmp/s/c.py <<'EOF'
+import json,itertools,sys
+exec(open('/tmp/s/a.py').read().split('# relevant')[0])
+V=[0,1,2,3,5,6,7,8,9,10,11]
+k=len(V)
+on={tuple(x[i] for i in V) for x in T}
+def primes(on):
+    cur={m for m in on}; P=set()
+    while cur:
+        nxt=set(); used=set()
+        for t in cur:
+            for i in range(k):
+                if t[i]!=2:
+                    u=list(t);u[i]=1-t[i];u=tuple(u)
+                    if u in cur:
+                        w=list(t);w[i]=2;nxt.add(tuple(w));used.add(t)
+        P|=cur-used; cur=nxt
+    return P
+def cov(p): return {m for m in on if all(a==2 or a==b for a,b in zip(p,m))}
+P=primes(on)
+C={p:cov(p) for p in P}
+left=set(on);sel=[]
+while left:
+    p=max(P,key=lambda p:(len(C[p]&left),-sum(a!=2 for a in p)))
+    sel.append(p);left-=C[p]
+def s(p): return ' and '.join(('' if a else 'not ')+f'x{V[i]}' for i,a in enumerate(p) if a!=2)
+for p in sel: print(s(p))
+print(len(P),len(sel))
+EOF
+python3 -I /tmp/s/c.py net.json
+
+$ cat > /tmp/s/d.py <<'EOF'
+import itertools
+exec(open('/tmp/s/a.py').read().split('# relevant')[0])
+e="(x0 and x2 and x9 and x11) or (not x0 and x3 and x6 and x7) or (not x0 and not x5 and not x7 and not x8) or (not x1 and not x2 and not x5 and x7) or (x1 and x7 and x9 and x10)"
+bad=sum(eval(e,{f'x{i}':bool(v) for i,v in enumerate(x)})!=f(x) for x in itertools.product([0,1],repeat=14))
+print('mismatches',bad)
+EOF
+python3 -I /tmp/s/d.py net.json
+
+=== FINAL ===
+I ran the network on all 16,384 inputs. It outputs 1 for 4,736 of them, and its output never depends on x4, x12 or x13.
+
+I reduced the remaining 11 inputs to a sum-of-products formula with five terms of four bits each:
+
+- x0 and x2 and x9 and x11
+- not x0 and x3 and x6 and x7
+- not x0 and not x5 and not x7 and not x8
+- not x1 and not x2 and not x5 and x7
+- x1 and x7 and x9 and x10
+
+The output is 1 when at least one of these terms is true. I checked the formula against the network on all 16,384 inputs and found no mismatches, so the two are exactly equivalent.
+
+```json
+{"expr": "(x0 and x2 and x9 and x11) or (not x0 and x3 and x6 and x7) or (not x0 and not x5 and not x7 and not x8) or (not x1 and not x2 and not x5 and x7) or (x1 and x7 and x9 and x10)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

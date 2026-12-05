@@ -1,0 +1,57 @@
+$ cat net.json | python3 -I -c "import sys,json; d=json.load(sys.stdin); print('n_inputs',d['n_inputs']); [print(i,l['act'],'shape',len(l['W']),len(l['W'][0]),'\nW=',l['W'],'\nb=',l['b']) for i,l in enumerate(d['layers'])]"
+
+$ mkdir -p /tmp/netan && cat > /tmp/netan/bounds.py <<'EOF'
+import json,sys
+d=json.load(open(sys.argv[1]))
+L=d['layers']
+# interval bounds over x in [0,1]^12 derived from weights only
+lo=[0.0]*12; hi=[1.0]*12
+for li,l in enumerate(L):
+    W,b=l['W'],l['b']
+    nlo=[];nhi=[]
+    for r,row in enumerate(W):
+        a=b[r]+sum(w*(lo[j] if w>0 else hi[j]) for j,w in enumerate(row))
+        c=b[r]+sum(w*(hi[j] if w>0 else lo[j]) for j,w in enumerate(row))
+        if l['act']=='relu': a,c=max(a,0),max(c,0)
+        elif l['act']=='step': a,c=(1 if a>0 else 0),(1 if c>0 else 0)
+        nlo.append(a);nhi.append(c)
+    print('layer',li,'bounds:')
+    for r in range(len(W)): print(f'  unit {r}: [{nlo[r]:.3f}, {nhi[r]:.3f}]')
+    lo,hi=nlo,nhi
+EOF
+python3 -I /tmp/netan/bounds.py net.json
+
+$ cat > /tmp/netan/l0.py <<'EOF'
+import json,sys
+d=json.load(open(sys.argv[1]))
+L=d['layers']
+W,b=L[0]['W'],L[0]['b']
+for r,row in enumerate(W):
+    strong=[(f'x{j}',w) for j,w in enumerate(row) if abs(w)>=0.5]
+    print(f"u{r:2d} b={b[r]:+.3f} pos={sum(w for w in row if w>0):.2f} neg={sum(w for w in row if w<0):.2f} strong={strong}")
+EOF
+python3 -I /tmp/netan/l0.py net.json
+
+$ python3 -I -c "import z3; print(z3.get_version_string())" 2>&1; python3 -I -c "import pulp" 2>&1 | tail -1; python3 -I -c "import numpy; print(numpy.__version__)" 2>&1 | tail -1
+
+=== FINAL ===
+I could not determine this function from the weights, so I have no expression I can stand behind.
+
+**What I established (from the weights only, no forward passes):**
+
+- Architecture: 12 inputs → ReLU layer (16 units) → ReLU layer (16 units) → linear output (1 unit).
+- Layer-1 unit 13 is dead. Its incoming weights are all negative and its bias is -0.173, so it is 0 on every input in [0,1]^12.
+- Layer-0 units 0 and 12 have non-negative bias margins that keep them positive over the whole input cube, so they act as affine functions of the inputs.
+- The output is `0.671 + Σ w2_j·h1_j`, and the output counts as 1 when that sum exceeds 0.5, i.e. when `Σ w2_j·h1_j > -0.171`.
+- The largest negative output weights sit on layer-1 units 2 (-1.99), 11 (-1.32), 12 (-1.28), 4 (-1.08), 9 (-1.00) and 3 (-0.76). The only sizeable positive weight is on unit 5 (+1.14).
+- Those heavily weighted layer-1 units can reach values in the tens, which suggests the output is roughly "unit 5 on and the big negative units off". I did not confirm this, because turning it into a boolean expression needs the layer-0 activation patterns, and those are not clean.
+
+**Why I stopped:** The layer-0 rows are dense, mixed-sign and not close to sparse AND/OR detectors. Deriving the exact boolean function means tracking which of the 16 ReLUs are active across input regions, and that case analysis was beyond what I could do reliably by hand here. No SAT/SMT solver is installed (z3 and pulp are missing), and I did not install one.
+
+**What would settle it:** a symbolic case split over the active patterns of layer 0 and layer 1, or an SMT encoding of the weights checked against a candidate expression. Either is a weights-only analysis and would not break the no-evaluation rule.
+
+```json
+{"expr": "False", "confidence": 0, "evaluated_network": false}
+```
+
+The `"False"` expression is a placeholder, not a finding. Confidence 0 reflects that I have no supported claim about the function.

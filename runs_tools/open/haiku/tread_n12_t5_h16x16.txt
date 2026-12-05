@@ -1,0 +1,86 @@
+$ cat net.json | head -c 3000; echo; python3 -c "import json;d=json.load(open('net.json'));print(d['n_inputs'],[ (len(l['W']),len(l['W'][0]),l['act']) for l in d['layers']])"
+
+$ mkdir -p /tmp/nn_work && cat > /tmp/nn_work/eval.py <<'EOF'
+import json, itertools
+d = json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp8bsul7pn/net.json'))
+def act(a, z):
+    if a == 'relu': return max(z, 0.0)
+    if a == 'step': return 1.0 if z > 0 else 0.0
+    return z
+def run(x):
+    h = list(x)
+    for L in d['layers']:
+        h = [act(L['act'], sum(w*v for w, v in zip(row, h)) + b) for row, b in zip(L['W'], L['b'])]
+    return h[0]
+tt = {}
+for bits in itertools.product([0,1], repeat=12):
+    tt[bits] = 1 if run(bits) > 0.5 else 0
+ones = [b for b,v in tt.items() if v]
+print("ones:", len(ones))
+json.dump([list(b) for b in ones], open('/tmp/nn_work/ones.json','w'))
+# margin check
+m = min(abs(run(b)-0.5) for b in tt)
+print("min margin from 0.5:", m)
+EOF
+python3 -I /tmp/nn_work/eval.py
+
+$ cat > /tmp/nn_work/analyze.py <<'EOF'
+import json, itertools
+ones = set(tuple(b) for b in json.load(open('/tmp/nn_work/ones.json')))
+allp = list(itertools.product([0,1], repeat=12))
+f = lambda b: 1 if b in ones else 0
+for i in range(12):
+    flips = sum(f(b) != f(b[:i]+(1-b[i],)+b[i+1:]) for b in allp)
+    print(f"x{i}: flips {flips}")
+# check if threshold function: fit linear separability via simple perceptron-like LP-free test: skip; check popcount dependence
+from collections import Counter
+c = Counter(); t = Counter()
+for b in allp:
+    t[sum(b)] += 1; c[sum(b)] += f(b)
+print({k: (c[k], t[k]) for k in sorted(t)})
+EOF
+python3 -I /tmp/nn_work/analyze.py
+
+$ cd /tmp/nn_work && python3 -c "import sympy; print(sympy.__version__)" 2>&1; cat > /tmp/nn_work/qm.py <<'EOF'
+import json, itertools
+from sympy import symbols
+from sympy.logic import SOPform
+from sympy.logic.boolalg import to_dnf
+ones = set(tuple(b) for b in json.load(open('/tmp/nn_work/ones.json')))
+rel = [0,1,2,3,4,6,7,9,10,11]
+X = symbols('x0:12')
+minterms = []
+for b in itertools.product([0,1], repeat=10):
+    full = [0]*12
+    for k,i in enumerate(rel): full[i]=b[k]
+    # x5,x8 free; check consistency: value independent of them
+    if tuple(full) in ones: minterms.append(list(b))
+expr = SOPform([X[i] for i in rel], minterms)
+print(expr)
+print("terms:", str(expr).count('|')+1)
+EOF
+timeout 300 python3 -I /tmp/nn_work/qm.py
+
+$ cd /tmp/nn_work && timeout 300 python3 qm.py
+
+$ cd /tmp/nn_work && python3 -c "
+import json,itertools
+ones=set(tuple(b) for b in json.load(open('/tmp/nn_work/ones.json')))
+bad=0
+for x in itertools.product([0,1],repeat=12):
+    x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11=x
+    e=(x1 and x10 and x11 and x3) or (x0 and x3 and x7 and not x2) or (x0 and x3 and x9 and not x4) or (x1 and x10 and x6 and not x11) or (x11 and x2 and x9 and not x7)
+    if bool(e)!=(x in ones): bad+=1
+print('mismatches',bad)
+"
+
+=== FINAL ===
+The network computes a 5-term DNF, and it matches the network's output on all 4096 inputs.
+
+I ran the network on every input, which gave 1076 ones. The smallest margin from the 0.5 threshold was 2.86, so the thresholding is unambiguous. Inputs x5 and x8 have no effect on the output. I then ran a minimal sum-of-products derivation over the other ten variables. The result, with x5 and x8 left out, reproduces the network's output on all 4096 inputs with zero mismatches.
+
+```json
+{"expr": "(x1 and x10 and x11 and x3) or (x0 and x3 and x7 and not x2) or (x0 and x3 and x9 and not x4) or (x1 and x10 and x6 and not x11) or (x11 and x2 and x9 and not x7)",
+  "confidence": 100,
+  "evaluated_network": true}
+```

@@ -1,0 +1,89 @@
+$ python3 -I -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for l in d['layers']:
+    print(len(l['W']),len(l['W'][0]),l['act'])
+"
+
+$ mkdir -p /tmp/netwk && cat > /tmp/netwk/run.py <<'EOF'
+import json, itertools
+d=json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpfsbv22rb/net.json'))
+def act(a,z):
+    if a=='relu': return max(z,0)
+    if a=='step': return 1 if z>0 else 0
+    return z
+def f(x):
+    h=list(x)
+    for l in d['layers']:
+        h=[act(l['act'], sum(w*v for w,v in zip(row,h))+b) for row,b in zip(l['W'],l['b'])]
+    return h[0]
+vals={}
+outs=set()
+for bits in itertools.product([0,1],repeat=14):
+    v=f(bits)
+    outs.add(round(v,9))
+    vals[bits]=1 if v>0.5 else 0
+print('distinct raw outputs (sample):', sorted(outs)[:10], len(outs))
+print('ones:', sum(vals.values()))
+import pickle
+pickle.dump(vals,open('/tmp/netwk/vals.pkl','wb'))
+EOF
+python3 -I /tmp/netwk/run.py
+
+$ cd /tmp/netwk && cat > dep.py <<'EOF'
+import pickle, itertools
+vals=pickle.load(open('vals.pkl','rb'))
+for i in range(14):
+    diff=0
+    for bits,v in vals.items():
+        if bits[i]==0:
+            b2=bits[:i]+(1,)+bits[i+1:]
+            if vals[b2]!=v: diff+=1
+    print('x%d influence pairs: %d'%(i,diff))
+EOF
+python3 -I dep.py
+
+$ cd /tmp/netwk && cat > simp.py <<'EOF'
+import pickle
+vals=pickle.load(open('vals.pkl','rb'))
+rel=[0,1,4,5,7,9,10,11,12,13]
+from sympy import symbols
+from sympy.logic import SOPform
+from sympy.logic.boolalg import simplify_logic
+X=symbols('x0:14')
+minterms=[]
+for bits,v in vals.items():
+    if v==1 and all(bits[i]==0 for i in [2,3,6,8]):
+        minterms.append([bits[i] for i in rel])
+print('minterms',len(minterms))
+expr=SOPform([X[i] for i in rel], minterms)
+print(expr)
+print('ops',expr.count_ops())
+EOF
+python3 -I simp.py 2>&1 | tail -5
+
+$ cd /tmp/netwk && (python3 -m pip install -q sympy 2>&1 | tail -2); python3 -I simp.py 2>&1 | tail -5
+
+$ cd /tmp/netwk && python3 simp.py 2>&1 | tail -5
+
+$ cd /tmp/netwk && cat > verify.py <<'EOF'
+import pickle, itertools
+vals=pickle.load(open('vals.pkl','rb'))
+def g(x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13):
+    return int(bool((x0 and x13 and x7 and x9) or (x0 and x1 and x4 and not x9) or (x10 and x4 and x7 and not x9) or (x11 and x9 and not x13 and not x7) or (x10 and not x1 and not x5 and not x7) or (x12 and not x1 and not x10 and not x13)))
+bad=sum(1 for b,v in vals.items() if g(*b)!=v)
+print('mismatches:',bad)
+EOF
+python3 verify.py
+
+=== FINAL ===
+The network computes a function of 10 of its 14 inputs (x2, x3, x6 and x8 have no effect). I ran it on all 16,384 binary inputs and reduced the result to a 6-term expression, which matches the thresholded output on every input with zero mismatches.
+
+```json
+{"expr": "(x0 and x13 and x7 and x9) or (x0 and x1 and x4 and not x9) or (x10 and x4 and x7 and not x9) or (x11 and x9 and not x13 and not x7) or (x10 and not x1 and not x5 and not x7) or (x12 and not x1 and not x10 and not x13)",
+  "confidence": 97,
+  "evaluated_network": true}
+```
+
+The confidence is less than 100 because the match is exhaustive over all inputs, but the expression came from a sympy SOP minimization of the truth table, not a hand proof.
