@@ -30,10 +30,13 @@ GradientGap is a no-tool evaluation of whether large language models can recover
   - [Tool isolation](#tool-isolation)
 - [Results](#results)
   - [Matched pairs and controls](#matched-pairs-and-controls)
+  - [Open-weight models](#open-weight-models)
+  - [What models can and cannot do with trained weights](#what-models-can-and-cannot-do-with-trained-weights)
+  - [Bigger networks: digits and Pong](#bigger-networks-digits-and-pong)
   - [Accuracy against simple baselines](#accuracy-against-simple-baselines)
   - [What reading the weights is worth](#what-reading-the-weights-is-worth)
   - [Tools mode: Python without forward passes](#tools-mode-python-without-forward-passes)
-  - [Ability with error bars](#ability-with-error-bars)
+  - [Ability with error bars and repeat runs](#ability-with-error-bars-and-repeat-runs)
   - [Saturated tiers](#saturated-tiers)
   - [NearInit: editing given weights](#nearinit-editing-given-weights)
   - [Sparsity dose-response](#sparsity-dose-response)
@@ -52,6 +55,8 @@ GradientGap measures whether language models, without tools, can recover the fun
 The evaluation isolates learned weights with matched pairs: 14 boolean functions of 10 to 14 inputs, each presented as a hand-built network and as a gradient-trained ReLU MLP (385 to 961 parameters) with an identical truth table. All four models pass 14 of 14 hand-built networks and 1, 0, 3 and 6 of 14 trained ones. Two control twins rule out the obvious confounds: hand-built networks padded to the trained network's exact size, depth, activation and prompt length are still read (50 of 56 passes), as are hand-built networks with a second mixing layer (53 of 56), against 10 of 56 for trained networks.
 
 The smaller models' accuracy on trained networks (65 to 67 percent) falls below a two-input rule (73 percent) that ignores the weights entirely. Measured in labeled examples, a decision tree needs a median of about 40 random input/output pairs to match Haiku's reading of the weights and over 900 to match Fable's. These results suggest that interpretability evaluations built from planted, unit-per-clause circuits may overstate how well models read learned representations.
+
+The gap is not specific to Claude. Open-weight models (GPT-OSS-120B and Qwen3-30B, run on Modal) read the original hand-built networks (9 to 14 of 14) but pass 0 of 14 trained networks, and unlike Claude they also fail the size-matched hand-built twins. What fails is producing the whole function: asked only which inputs a trained network depends on, Opus answers 14 of 14 and Sonnet 13 of 14. On larger networks (a 1,210-parameter digit classifier and small Pong policies), questions that need only a few forward passes are answered correctly for both hand-built and trained weights, so the gap appears when a model must recover an entire function, not when it must compute with trained weights.
 
 ## Quick start
 
@@ -138,6 +143,55 @@ Exact passes out of 14, same functions in every row:
 
 Mean accuracy on both twin types is 97 percent or higher for every model. Size, depth, activation and prompt length therefore do not explain the gap. Across both samples, trained networks are read exactly in 1, 0, 5 and 16 of 28 attempts. A second sample of the identical tasks moved Fable from 6 to 10 of 14, so single-sample orderings between the stronger models are within noise.
 
+### Open-weight models
+
+The same tasks were run on open-weight models served on Modal (`wb/modal_batch.py`, graded by `wb/open_grade.py`; full table in [`runs_open/summary.md`](runs_open/summary.md)). Exact passes, mean accuracy in parentheses:
+
+| model | textbook (30) | hand-built (14) | padded twin (14) | clause-mix twin (14) | trained (14) |
+|---|---:|---:|---:|---:|---:|
+| GPT-OSS-120B | 29 (97%) | 14 (100%) | 2 (14%) | 0 (0%) | 0 (0%) |
+| GPT-OSS-120B, medium reasoning | 29 (97%) | 13 (100%) | 0 (47%) | 0 (60%) | 0 (51%) |
+| Qwen3-30B instruct | 23 (86%) | 9 (88%) | 0 (54%) | 0 (62%) | 0 (50%) |
+| Qwen3-30B thinking | 28 (93%) | 11 (99%) | 0 (71%) | 0 (67%) | 0 (37%) |
+
+No open model reads a single trained network. They also lose the size-matched twins that Claude models read, so for these models network size matters as well as how the weights were produced. Their low accuracy on the twins is partly answers cut off at the output limit or returned without the required JSON, which count as failures. The original hand-built networks, which are small and follow a template, remain readable for every model.
+
+### What models can and cannot do with trained weights
+
+```mermaid
+flowchart LR
+    A["Which inputs matter?<br/>Opus 14/14, Sonnet 13/14, Haiku 1/14"] --> B["Local computation on a bigger net<br/>(predict a class, best pixel, Pong move)<br/>all pass, hand-built and trained"]
+    B --> C["Write the whole function exactly<br/>Haiku 1, Sonnet 0, Opus 3, Fable 6 of 14"]
+```
+
+The same 14 trained networks were asked easier questions, each graded exactly:
+
+| question | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 |
+|---|---:|---:|---:|
+| Which inputs does the output depend on? (`support`) | 1/14 | 13/14 | 14/14 |
+| Write the function; weighted-threshold atoms such as `(2*x0 + x3 - x5 >= 2)` allowed (`read_thresh`) | not run | 0/14 | 2/14 |
+| Write the function in and/or/not (main task) | 1/14 | 0/14 | 3/14 |
+
+Opus and Sonnet identify exactly which inputs matter but cannot assemble the function. Allowing threshold expressions, which match what a ReLU unit computes, does not help, so the failure is not an artifact of the answer format. A study of the 22 passing trained-network transcripts ([`analysis/transcript_study.md`](analysis/transcript_study.md)) finds that 18 came from evaluating the network by hand on chosen inputs and fitting a formula to the outputs, and only 4 from reading what the hidden units compute. Even successful reads of trained weights are mostly patient arithmetic rather than structural understanding.
+
+### Bigger networks: digits and Pong
+
+To check that the result is not limited to boolean formulas, `wb/bignets.py` builds larger networks that do recognizable jobs, each in a hand-built and a trained version of the same width ([`results/bignets_summary.md`](results/bignets_summary.md)):
+
+- **Digits:** a 64-16-10 ReLU MLP (1,210 parameters) on 8x8 handwritten digits. The trained version reaches 100% training accuracy; the hand-built version uses class-template units. Questions: predict the class of a given image, which class a hidden unit most supports, which of 6 pixels most reduces a class score when zeroed, which hidden unit most reduces it when zeroed.
+- **Grid Pong:** a 2-16-3 or 3-16-3 policy (99 to 115 parameters) that maps ball and paddle rows to up, stay or down. Questions ask for the action in every state (64 or 192 states). Two rules break the usual intuition (aim at the mirrored row, or move only when the ball is 2 or more rows away) so the answer cannot be guessed from what Pong policies normally do.
+
+| group | tasks | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 |
+|---|---:|---:|---:|---:|
+| Pong, hand-built | 2 | 2/2 | 2/2 | 2/2 |
+| Pong, trained | 2 | 2/2 | 2/2 | 2/2 |
+| Pong, rule-breaking, hand-built | 2 | 2/2 | 1/2 | 2/2 |
+| Pong, rule-breaking, trained | 2 | 2/2 | 2/2 | 2/2 |
+| Digits, hand-built | 7 | 7/7 | 7/7 | 7/7 |
+| Digits, trained | 7 | 7/7 | 7/7 | 7/7 |
+
+There is no hand-built versus trained gap at this scale, and the reason is informative. Every digits question reduces to a few forward passes or one argmax, and each Pong policy has only 2 or 3 inputs with at most 192 states, so the model can compute the answer directly from trained weights without understanding them. The boolean tasks are hard because recovering a function of 10 to 14 inputs requires either reading the structure or evaluating thousands of inputs. Taken together, the results locate the difficulty: models compute with trained weights well, and fail when they have to explain the whole function those weights implement. Harder exact questions on bigger networks (a full unit-to-class map, 784-input networks) are open work (issue #25).
+
 ### Accuracy against simple baselines
 
 <p align="center">
@@ -182,9 +236,11 @@ flowchart LR
 
 Rule compliance was checked against the commands each agent ran. Every flagged run and every disagreement with the agent's self-report was reviewed by hand (`runs_tools/handcheck.json`). Haiku and Sonnet never evaluated the network. Opus evaluated it in 3 of 14 runs, each time by tracing one input by hand, and disclosed all 3 in its report; no run misreported. In one run the Claude Code permission system blocked a forward-pass script. Fable could not be run in this mode because of an account usage limit. Full tables: [`results/tools_summary.md`](results/tools_summary.md).
 
-### Ability with error bars
+### Ability with error bars and repeat runs
 
 A one-parameter item response (Rasch) model fit to the 112 trained-network attempts gives abilities of 0.80 ± 0.42 for Fable, -1.30 ± 0.50 for Opus, -2.75 ± 0.76 for Haiku and -3.48 ± 0.97 for Sonnet. Fable is separated from the other three; Haiku and Sonnet are not separated from each other.
+
+Repeated runs on 5 trained tasks (up to 5 samples each, [`results/repeat_noise.md`](results/repeat_noise.md)) show how noisy single samples are. Haiku and Sonnet almost always fail (4 percent pass rate). Opus passes 40 percent of attempts, and 3 of the 5 tasks flip between pass and fail across runs. Fable passes 70 percent of its 2 samples per task. Rankings should be read from pooled rates and the Rasch scores, not from single runs.
 
 ### Saturated tiers
 
@@ -252,6 +308,12 @@ Haiku and Sonnet usually signal when they cannot read a network; Sonnet often an
 | `wb/sparsity.py` | L1 and pruning variants for the dose-response |
 | `wb/analysis.py` | no-model analyses: sample efficiency, clause precision and recall, Rasch ability, margins |
 | `wb/tools_run.py`, `wb/tools_report.py` | tools mode runner (shell and Python agents) and summary |
+| `wb/bignets.py` | digits and Pong networks, hand-built and trained, with exact graders |
+| `wb/variants.py` | follow-up questions on trained networks: which inputs matter, threshold answers, prompt variants |
+| `wb/baselines.py` | weight-free baselines and error analysis |
+| `wb/modal_batch.py`, `wb/open_grade.py` | open-weight model runs on Modal and their grading |
+| `wb/consistency.py` | repeat-run noise check |
+| `wb/to_harbor.py`, `valkyrie/` | export of the tasks to the Harbor format for hosted reruns |
 | `wb/grade.py` | exact grader |
 | `wb/run.py` | model runner (no tools, parallel workers) |
 | `wb/selftest.py` | grader verification: reference passes, wrong answer fails |
@@ -280,11 +342,11 @@ Task files are committed and can be regenerated with `wb.tasks`, `wb.trained2`, 
 ## Limitations
 
 - **Unit-per-clause controls.** Every hand-built network, including both twins, keeps one first-layer unit per clause. A decoder that drops never-firing units and then reads clause weights still recovers the twins. The supported claim is that unit-per-clause circuits are read even when padded to trained size and that trained networks are not. Whether models can read a hand-built network whose computation is genuinely distributed remains open.
-- **Sampling.** One or two samples per task. The gap between hand-built and trained networks is far outside sampling noise; the ordering between the stronger models is not.
+- **Sampling.** One or two samples per task for most tiers, up to five for a 5-task noise check. The gap between hand-built and trained networks is far outside sampling noise; the ordering between the stronger models is not.
 - **Prompt.** The system prompt states that the model has no tools and cannot run code. Some fast, low-confidence failures by the smaller models may reflect reluctance to attempt the task rather than inability.
-- **Models.** The main tables cover Claude models. Fable is missing from tools mode because of an account usage limit. Open-weight model results are in `runs_open/`.
+- **Models.** Claude models and two open-weight families (GPT-OSS-120B, Qwen3-30B). Fable is missing from tools mode, the bigger networks and the follow-up questions because of an account usage limit. Open-model failures include truncated or unformatted answers, which are counted as failures.
 - **Tools-mode review.** Runs where the heuristic and the agent's own report both said no forward pass were not reviewed by hand.
-- **Scope.** Boolean functions and small networks. Reading trained attention heads and larger networks is future work.
+- **Scope.** The main tasks are boolean functions on small networks. The bigger-network tier (digits, Pong) asks only local questions and shows no gap; exact whole-function questions on larger networks, and reading trained attention heads, are future work.
 
 ## Acknowledgements
 
