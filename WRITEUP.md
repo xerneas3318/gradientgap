@@ -4,7 +4,7 @@
 
 ## The claim
 
-With no tools, frontier models hand-design and read small neural networks essentially perfectly. Give them a network that computes the **same function** with weights produced by gradient descent, and they fail. Existing weight-space evals do not separate these two cases, so they overstate how well models understand learned weights.
+With no tools, frontier models hand-design and read small neural networks essentially perfectly. Give them a network that computes the **same function** with weights produced by gradient descent, and they fail. Existing weight-space evals do not compare the two on the same function. WeightBench's closest task (BEH-003) asks agents with Python, but no forward passes, to pick which of 11 candidate functions a trained 16-input MLP computes. GradientGap asks for the exact function, with no tools, and pairs every trained network with a hand-built one.
 
 ## Headline numbers
 
@@ -60,7 +60,7 @@ With tools but no forward passes, models [result]; with unrestricted tools every
 
 ## How this improves on existing evals
 
-WeightBench (arXiv 2611.18553) lets agents use tools and forward passes, mixes hand-built and learned weights, and reports one sample per model with no calibration. GradientGap is no-tool, uses matched pairs to isolate learned weights, includes a mechanism (sparsity dose-response), scores calibration and impossibility, and grades every answer exactly.
+WeightBench (arXiv 2611.18553) lets agents analyze weights with Python (its reading tasks forbid forward passes), asks multiple-choice questions on its boolean-function reads, does not compare hand-built and trained networks computing the same function, and reports no calibration. Ahmed (arXiv 2611.08070) reads trained CNNs with no tools and argues the reads come from dataset priors; GradientGap tests that kind of claim with exact grading and a matched hand-built control. GradientGap is no-tool, uses matched pairs to isolate learned weights, includes a mechanism (sparsity dose-response), scores calibration and impossibility, and grades every answer exactly.
 
 ## Limitations
 

@@ -288,7 +288,7 @@ Task files are committed and can be regenerated with `wb.tasks`, `wb.trained2`, 
 
 ## Acknowledgements
 
-[WeightBench](https://github.com/Aayush-Marasini/WeightBench) (arXiv 2611.18553), which includes tool-using reads of 16-input boolean MLPs, and [Sparks of Weight-Space Programming](https://rikiyat.github.io/blog/weight-space-programming). Weight Oracles (arXiv 2610.07334), which fine-tunes models to read weights, is the closest prior work on learned weight reading. [Tracr](https://github.com/google-deepmind/tracr) and InterpBench for the idea of known-circuit networks. Developed at the Frontier AI Evals Hackathon (Cornell, December 2026).
+[WeightBench](https://github.com/Aayush-Marasini/WeightBench) (arXiv 2611.18553), whose closest task (BEH-003) asks agents with Python, but no forward passes, which of 11 candidate functions a trained 16-input boolean MLP computes; GradientGap instead asks for the exact function with no tools and pairs each trained network with a hand-built one. [Sparks of Weight-Space Programming](https://rikiyat.github.io/blog/weight-space-programming). The closest prior work is Ahmed (arXiv 2611.08070), in which a frontier model reads trained CNNs with no tools and the reads are argued to come from dataset priors rather than tracing the weights. Weight Oracles (arXiv 2610.07334) fine-tunes models to read weights with code-assisted arithmetic. [Tracr](https://github.com/google-deepmind/tracr) and InterpBench for the idea of known-circuit networks. Developed at the Frontier AI Evals Hackathon (Cornell, December 2026).
 
 ## Authors
 
