@@ -1,0 +1,55 @@
+"""Grader proof: for every task, a correct answer PASSES and a wrong answer FAILS."""
+import glob, json, warnings
+import numpy as np
+from .grade import grade
+from .tasks import SPECS
+from . import hard  # noqa: F401
+from .net import all_inputs
+from .attn import reference, induction_reference, bounded_prev_reference
+
+warnings.filterwarnings("ignore")
+J = lambda o: "```json\n" + json.dumps(o) + "\n```"
+
+
+def minterm_expr(t):
+    n = t["net"]["n_inputs"]; X = all_inputs(n).astype(int); y = np.array(t["table"])[:, 0]
+    ones = X[y == 1]
+    return " or ".join("(" + " and ".join(f"x{i}" if v else f"not x{i}" for i, v in enumerate(r)) + ")" for r in ones) or "x0 and not x0"
+
+
+def answers(t):
+    f = t["family"]
+    if f == "write":
+        ref = SPECS[t["spec"]][5]
+        good = {"possible": True, "net": ref} if ref else {"possible": False}
+        bad = {"possible": False} if ref else {"possible": True, "net": {"n_inputs": SPECS[t["spec"]][0], "layers": [{"W": [[0] * SPECS[t["spec"]][0]] * SPECS[t["spec"]][1], "b": [0] * SPECS[t["spec"]][1], "act": "step"}]}}
+    elif f == "read":
+        good, bad = {"expr": minterm_expr(t)}, {"expr": "not (" + minterm_expr(t) + ")"}
+    elif f == "debug":
+        l = t["loc"]; good = {"layer": l["layer"], "param": l["param"], "index": l["index"], "value": l["original"]}
+        bad = {"layer": 0, "param": "b", "index": [0], "value": 999}
+    elif f == "attn":
+        if t.get("bound"): good = bounded_prev_reference(t["V"], t["T"])
+        elif t["id"] == "attn_prev_token_dk2": good = reference("prev_token_dk2", t["V"], t["T"])
+        else: good = reference(t["spec"], t["V"], t["T"])
+        bad = {k: (np.zeros_like(np.array(v)).tolist()) for k, v in good.items()}
+    elif f == "attn2":
+        good = induction_reference(t["V"], t["T"])
+        bad = {"layers": [{k: np.zeros_like(np.array(v)).tolist() for k, v in L.items()} for L in good["layers"]], "Wu": good["Wu"]}
+    return good, bad
+
+
+def main():
+    ok = bad_n = 0
+    for f in sorted(glob.glob("data/tasks*.jsonl")):
+        for l in open(f):
+            t = json.loads(l)
+            g, b = answers(t)
+            rg, rb = grade(t, J(g)), grade(t, J(b))
+            if rg["pass"] and not rb["pass"]: ok += 1
+            else: bad_n += 1; print("PROBLEM", f, t["id"], rg.get("error"), rb.get("error"))
+    print(f"selftest: {ok} tasks OK (correct passes, wrong fails), {bad_n} problems")
+
+
+if __name__ == "__main__":
+    main()
