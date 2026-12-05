@@ -29,6 +29,8 @@ def nearinit_reference(t):
 def answers(t):
     f = t["family"]
     good = bad = None
+    if f == "mcq":
+        return {"choice": t["answer"]}, {"choice": "ABCD"[("ABCD".index(t["answer"]) + 1) % 4]}
     if f == "discrim":
         good = {"trained": t["answer"]}
         bad = {"trained": "B" if t["answer"] == "A" else "A"}
