@@ -178,7 +178,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tasks", nargs="*", default=CORE)
     ap.add_argument("--out", default=str(ROOT / "valkyrie" / "datasets"))
+    ap.add_argument("--agent-allowed-hosts", default="",
+                    help="comma-separated hosts; if set, the agent phase runs with Harbor network_mode = allowlist "
+                         "(only these hosts reachable, e.g. the model API) so it cannot look answers up online")
     a = ap.parse_args()
+    hosts = [h.strip() for h in a.agent_allowed_hosts.split(",") if h.strip()]
     grader_src = (ROOT / "valkyrie" / "grader" / "grade.py").read_text()
     tasks = [json.loads(line) for f in a.tasks for line in open(ROOT / f) if line.strip()]
     assert all(t["family"] == "read" for t in tasks), "only read tasks are exported"
@@ -190,7 +194,12 @@ def main():
             shutil.rmtree(out)
         ids = write_dataset(out, [make_task(t, variant, grader_src) for t in tasks], metric=METRIC,
                             score_types=score_types)
-        print(variant, len(ids), "tasks ->", out)
+        if hosts:
+            for tid in ids:
+                toml = out / tid / "task.toml"
+                toml.write_text(toml.read_text().replace(
+                    "[agent]\n", "[agent]\nnetwork_mode = \"allowlist\"\nallowed_hosts = " + json.dumps(hosts) + "\n", 1))
+        print(variant, len(ids), "tasks ->", out, f"(agent allowlist: {hosts})" if hosts else "(agent network: public)")
 
 
 if __name__ == "__main__":
