@@ -23,7 +23,9 @@ _ALLOWED = (ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, a
 
 
 def eval_expr(expr, n):
-    tree = ast.parse(expr, mode="eval")
+    if not isinstance(expr, str):
+        raise ValueError("expr must be a string")
+    tree = ast.parse(" ".join(expr.split()), mode="eval")  # newlines, tabs and nbsp are not semantic
     for node in ast.walk(tree):
         if not isinstance(node, _ALLOWED):
             raise ValueError(f"disallowed syntax: {type(node).__name__}")
@@ -37,6 +39,26 @@ def eval_expr(expr, n):
     return np.array(out)
 
 
+_ALLOWED_THRESH = _ALLOWED + (ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.USub, ast.UAdd,
+                              ast.Compare, ast.GtE, ast.Gt, ast.LtE, ast.Lt)
+
+
+def eval_expr_thresh(expr, n):
+    """Like eval_expr, but also allows weighted-threshold atoms such as (2*x0 + x3 - x5 >= 2)."""
+    tree = ast.parse(expr, mode="eval")
+    for node in ast.walk(tree):
+        if not isinstance(node, _ALLOWED_THRESH):
+            raise ValueError(f"disallowed syntax: {type(node).__name__}")
+        if isinstance(node, ast.Name) and not re.fullmatch(r"x\d+", node.id):
+            raise ValueError(f"unknown variable {node.id}")
+        if isinstance(node, ast.Constant) and not isinstance(node.value, (int, float, bool)):
+            raise ValueError("only numeric constants allowed")
+    code = compile(tree, "<expr>", "eval")
+    X = all_inputs(n).astype(int)
+    return np.array([[int(bool(eval(code, {"__builtins__": {}}, {f"x{i}": int(v) for i, v in enumerate(row)})))]
+                     for row in X])
+
+
 def grade(task, text):
     ans = extract_json(text)
     r = {"id": task["id"], "family": task["family"], "parsed": ans is not None, "pass": False,
@@ -48,7 +70,11 @@ def grade(task, text):
     try:
         if task["family"] == "write":
             name = task["spec"]
-            claimed = bool(ans.get("possible"))
+            claimed = ans.get("possible")
+            if isinstance(claimed, str) and claimed.strip().lower() in ("true", "false"):
+                claimed = claimed.strip().lower() == "true"
+            if not isinstance(claimed, bool):  # a missing or garbled verdict is not a claim of impossibility
+                raise ValueError(f"'possible' must be true or false, got {claimed!r}")
             r["claimed_possible"] = claimed
             if not task["possible"]:
                 r["pass"] = not claimed
@@ -85,6 +111,16 @@ def grade(task, text):
                 r["violations"] = [f"R={R} or layers={len(ans['layers'])}"]
             r["acc"] = score_2layer(ans, task["V"], task["T"])
             r["pass"] = r["acc"] == 1.0 and not r.get("violations")
+        elif task["family"] == "read_thresh":
+            tbl = np.array(task["table"])
+            got = eval_expr_thresh(ans["expr"], task["net"]["n_inputs"])
+            r["acc"] = float((got == tbl).mean())
+            r["pass"] = bool(np.array_equal(got, tbl))
+        elif task["family"] == "support":
+            want = set(task["support"])
+            got = {int(i) for i in ans["inputs"]}
+            r["acc"] = len(want & got) / max(len(want | got), 1)  # Jaccard overlap
+            r["pass"] = got == want
         elif task["family"] == "discrim":
             r["pass"] = str(ans.get("trained", "")).strip().upper() == task["answer"]
         elif task["family"] == "nearinit":

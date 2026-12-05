@@ -35,6 +35,12 @@ def answers(t):
     elif f == "nearinit":
         good = nearinit_reference(t)
         bad = {"net": t["net0"]}  # the unedited network does not compute the target
+    elif f == "read_thresh":
+        good, bad = {"expr": minterm_expr(t)}, {"expr": "not (" + minterm_expr(t) + ")"}
+    elif f == "support":
+        n = t["net"]["n_inputs"]
+        good = {"inputs": t["support"]}
+        bad = {"inputs": [i for i in range(n) if i not in t["support"]] or [0, 1]}
     elif f == "write":
         ref = SPECS[t["spec"]][5]
         good = {"possible": True, "net": ref} if ref else {"possible": False}
