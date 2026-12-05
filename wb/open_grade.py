@@ -13,7 +13,29 @@ GROUPS = [("textbook", ["data/tasks.jsonl"]),
           ("padded twin", ["data/tasks_twins.jsonl"], "twin_local"),
           ("distributed twin", ["data/tasks_twins.jsonl"], "twin_dist"),
           ("trained", ["data/tasks_trained_matched.jsonl"]),
-          ("nearinit", ["data/tasks_nearinit.jsonl"])]
+          ("nearinit", ["data/tasks_nearinit.jsonl"]),
+          # multiple choice tier: (kind, style) filters
+          ("mcq easy", ["data/tasks_mcq.jsonl"], ("easy", "trained")),
+          ("mcq easy noweights", ["data/tasks_mcq_noweights.jsonl"], ("easy", "noweights")),
+          ("mcq sym", ["data/tasks_mcq_sym.jsonl"], ("sym", "trained")),
+          ("mcq sym noweights", ["data/tasks_mcq_sym.jsonl"], ("sym", "noweights")),
+          ("mcq near", ["data/tasks_mcq.jsonl"], ("near", "trained")),
+          ("mcq near twin", ["data/tasks_mcq.jsonl"], ("near", "twin_local")),
+          ("mcq near noweights", ["data/tasks_mcq_noweights.jsonl"], ("near", "noweights"))]
+
+
+def keep(t, f):
+    if isinstance(f, tuple):
+        return (t.get("kind"), t.get("style")) == f
+    return t.get("style") == f
+
+
+def truncated(root, m):
+    """Task ids whose generation stopped at max_tokens, from _meta.jsonl (only logged for newer runs)."""
+    p = os.path.join(root, m, "_meta.jsonl")
+    if not os.path.exists(p):
+        return set()
+    return {k for l in open(p) for k, v in json.loads(l).get("finish", {}).items() if v == "length"}
 
 
 def bare_json(text):
@@ -34,10 +56,11 @@ def main(root="runs_open"):
     models = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
     rows = []
     for m in models:
+        trunc = truncated(root, m)
         for g in GROUPS:
             tasks = [json.loads(l) for f in g[1] for l in open(f)]
             if len(g) > 2:
-                tasks = [t for t in tasks if t.get("style") == g[2]]
+                tasks = [t for t in tasks if keep(t, g[2])]
             for t in tasks:
                 p = os.path.join(root, m, t["id"] + ".txt")
                 if not os.path.exists(p):
@@ -49,6 +72,8 @@ def main(root="runs_open"):
                     r = grade(t, "```json\n" + bare_json(text) + "\n```")
                     r["unfenced"] = True
                 r.update(model=m, group=g[0])
+                if t["id"] in trunc:
+                    r["truncated"] = True
                 rows.append(r)
     with open(os.path.join(root, "results.jsonl"), "w") as f:
         for r in rows:
@@ -67,7 +92,7 @@ def main(root="runs_open"):
         lines.append(f"| {m} | " + " | ".join(cells) + " |")
     table = "\n".join(lines)
     open(os.path.join(root, "summary.md"), "w").write(
-        "Pass count per group, mean accuracy in parentheses (no json counts as 0). "
+        "Pass count per group, mean accuracy in parentheses (no json counts as 0, including replies cut off at max_tokens; truncated rows are flagged in results.jsonl when _meta.jsonl logs finish_reason). "
         "Replies ending in a bare unfenced JSON object are graded on that object (flag unfenced in results.jsonl).\n\n" + table + "\n")
     print(table)
 

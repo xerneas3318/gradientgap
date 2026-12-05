@@ -27,6 +27,15 @@ MODELS = {
     # high effort ran past 32k tokens on about half the twin/trained prompts, so those get a medium effort rerun
     "gpt-oss-120b-medium": ("openai/gpt-oss-120b", dict(temperature=1.0, top_p=1.0, max_tokens=32768),
                             dict(chat_template_kwargs={"reasoning_effort": "medium"}), 2, 1),
+    # 64k output cap (context is 131072) so high effort has room to finish; truncation is logged in _meta.jsonl
+    "gpt-oss-120b-med64k": ("openai/gpt-oss-120b", dict(temperature=1.0, top_p=1.0, max_tokens=65536),
+                            dict(chat_template_kwargs={"reasoning_effort": "medium"}), 2, 1),
+    "gpt-oss-120b-high64k": ("openai/gpt-oss-120b", dict(temperature=1.0, top_p=1.0, max_tokens=65536),
+                             dict(chat_template_kwargs={"reasoning_effort": "high"}), 2, 1),
+    "gpt-oss-20b-medium": ("openai/gpt-oss-20b", dict(temperature=1.0, top_p=1.0, max_tokens=65536),
+                           dict(chat_template_kwargs={"reasoning_effort": "medium"}), 1, 1),
+    "gpt-oss-20b-high": ("openai/gpt-oss-20b", dict(temperature=1.0, top_p=1.0, max_tokens=65536),
+                         dict(chat_template_kwargs={"reasoning_effort": "high"}), 1, 1),
     "qwen3-30b-thinking": ("Qwen/Qwen3-30B-A3B-Thinking-2507",
                            dict(temperature=0.6, top_p=0.95, top_k=20, max_tokens=32768), {}, 1, 4),
     "qwen3-30b-instruct": ("Qwen/Qwen3-30B-A3B-Instruct-2507", dict(temperature=0.0, max_tokens=16384), {}, 1, 1),
@@ -44,7 +53,9 @@ def _generate(repo, prompts, sampling, chat_kwargs, tp, idx):
     import time
     from vllm import LLM, SamplingParams
     t0 = time.time()
-    llm = LLM(model=repo, max_model_len=40960, gpu_memory_utilization=0.92, trust_remote_code=True,
+    # room for the longest prompt (~6k tokens) on top of max_tokens
+    max_len = max(40960, sampling["max_tokens"] + 8192)
+    llm = LLM(model=repo, max_model_len=max_len, gpu_memory_utilization=0.92, trust_remote_code=True,
               tensor_parallel_size=tp)
     vol.commit()
     t1 = time.time()
@@ -52,15 +63,16 @@ def _generate(repo, prompts, sampling, chat_kwargs, tp, idx):
     outs = llm.chat(convs, SamplingParams(**sampling), use_tqdm=False, **chat_kwargs)
     texts = [o.outputs[0].text for o in outs]
     ntok = [len(o.outputs[0].token_ids) for o in outs]
-    return {"idx": idx, "texts": texts, "ntok": ntok, "load_s": t1 - t0, "gen_s": time.time() - t1}
+    finish = [o.outputs[0].finish_reason for o in outs]
+    return {"idx": idx, "texts": texts, "ntok": ntok, "finish": finish, "load_s": t1 - t0, "gen_s": time.time() - t1}
 
 
-@app.function(gpu=GPU, volumes={"/cache": vol}, timeout=3600, max_containers=4)
+@app.function(gpu=GPU, volumes={"/cache": vol}, timeout=5400, max_containers=4)
 def generate(repo, prompts, sampling, chat_kwargs, tp, idx):
     return _generate(repo, prompts, sampling, chat_kwargs, tp, idx)
 
 
-@app.function(gpu=f"{GPU}:2", volumes={"/cache": vol}, timeout=3600, max_containers=2)
+@app.function(gpu=f"{GPU}:2", volumes={"/cache": vol}, timeout=5400, max_containers=2)
 def generate2(repo, prompts, sampling, chat_kwargs, tp, idx):
     return _generate(repo, prompts, sampling, chat_kwargs, tp, idx)
 
@@ -90,6 +102,8 @@ def main(model: str, limit: int = 0, files: str = "", chunks: int = 0):
             open(os.path.join(outdir, t["id"] + ".txt"), "w").write(text)
         meta = {"model": model, "repo": repo, "sampling": sampling, "chat_kwargs": chat_kwargs, "gpu": f"{GPU}:{ngpu}",
                 "chunk": r["idx"], "n": len(c), "load_s": r["load_s"], "gen_s": r["gen_s"],
-                "ntok": dict(zip([t["id"] for t in c], r["ntok"]))}
+                "ntok": dict(zip([t["id"] for t in c], r["ntok"])),
+                "finish": dict(zip([t["id"] for t in c], r.get("finish", [])))}
         open(os.path.join(outdir, "_meta.jsonl"), "a").write(json.dumps(meta) + "\n")
-        print(f"chunk {r['idx']} done: load {r['load_s']:.0f}s gen {r['gen_s']:.0f}s, max tokens out {max(r['ntok'])}")
+        print(f"chunk {r['idx']} done: load {r['load_s']:.0f}s gen {r['gen_s']:.0f}s, max tokens out {max(r['ntok'])}, "
+              f"truncated {sum(f == 'length' for f in r.get('finish', []))}/{len(c)}")
