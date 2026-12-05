@@ -17,7 +17,7 @@ SYSTEM = "You are a careful expert. You have no tools and cannot run code. Reaso
 
 def call_claude(model, prompt, timeout=900):
     t0 = time.time()
-    p = subprocess.run(["claude", "-p", "--model", model, "--tools", "", "--system-prompt", SYSTEM],
+    p = subprocess.run(["claude", "-p", "--model", model, "--tools", "", "--strict-mcp-config", "--system-prompt", SYSTEM],
                        input=prompt, capture_output=True, text=True, timeout=timeout, cwd="/tmp")
     return p.stdout, time.time() - t0
 
@@ -32,6 +32,18 @@ def call_ollama(model, prompt, timeout=1800):
     return json.loads(p.stdout).get("response", ""), time.time() - t0
 
 
+def call_llamacpp(model, prompt, timeout=3600):
+    """model 'nemo-gpu': Mistral Nemo 12B on the archy RTX 4070 via CUDA llama-server (port 8092)."""
+    t0 = time.time()
+    body = json.dumps({"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
+                       "temperature": 0, "max_tokens": 6000})
+    p = subprocess.run(["ssh", "-o", "BatchMode=yes", "archy",
+                        "curl -s localhost:8092/v1/chat/completions -H 'Content-Type: application/json' -d @-"],
+                       input=body, capture_output=True, text=True, timeout=timeout)
+    d = json.loads(p.stdout)
+    return (d["choices"][0]["message"]["content"] if "choices" in d else ""), time.time() - t0
+
+
 def run_one(model, task, outdir):
     path = os.path.join(outdir, f"{task['id']}.txt")
     if os.path.exists(path) and os.path.getsize(path) > 0:
@@ -39,7 +51,7 @@ def run_one(model, task, outdir):
         dt = None
     else:
         try:
-            text, dt = (call_ollama if model.startswith("ollama:") else call_claude)(model, task["prompt"])
+            text, dt = (call_llamacpp if model == "nemo-gpu" else call_ollama if model.startswith("ollama:") else call_claude)(model, task["prompt"])
         except subprocess.TimeoutExpired:
             text, dt = "", None
         open(path, "w").write(text)
