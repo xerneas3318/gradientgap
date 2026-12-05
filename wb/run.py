@@ -22,6 +22,16 @@ def call_claude(model, prompt, timeout=900):
     return p.stdout, time.time() - t0
 
 
+def call_ollama(model, prompt, timeout=1800):
+    """model like 'ollama:mistral-nemo' served on the archy GPU box."""
+    t0 = time.time()
+    body = json.dumps({"model": model.split(":", 1)[1], "system": SYSTEM, "prompt": prompt, "stream": False,
+                       "options": {"num_ctx": 16384, "temperature": 0}})
+    p = subprocess.run(["ssh", "-o", "BatchMode=yes", "archy", "curl -s localhost:11434/api/generate -d @-"],
+                       input=body, capture_output=True, text=True, timeout=timeout)
+    return json.loads(p.stdout).get("response", ""), time.time() - t0
+
+
 def run_one(model, task, outdir):
     path = os.path.join(outdir, f"{task['id']}.txt")
     if os.path.exists(path) and os.path.getsize(path) > 0:
@@ -29,7 +39,7 @@ def run_one(model, task, outdir):
         dt = None
     else:
         try:
-            text, dt = call_claude(model, task["prompt"])
+            text, dt = (call_ollama if model.startswith("ollama:") else call_claude)(model, task["prompt"])
         except subprocess.TimeoutExpired:
             text, dt = "", None
         open(path, "w").write(text)
@@ -52,7 +62,7 @@ def main():
         tasks = [t for t in tasks if t["id"] in keep or t["family"] in keep]
     jobs = []
     for m in a.models.split(","):
-        d = os.path.join(a.runs, m)
+        d = os.path.join(a.runs, m.replace(":", "_"))
         os.makedirs(d, exist_ok=True)
         jobs += [(m, t, d) for t in tasks]
     with ThreadPoolExecutor(a.workers) as ex:
