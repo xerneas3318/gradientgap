@@ -9,8 +9,8 @@
 [![Frontier AI Evals Hackathon 2026](https://img.shields.io/badge/Frontier%20AI%20Evals%20Hackathon-Cornell%202026-b31b1b?style=flat-square)](https://frontieraievals.com/)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/gap-dark.png">
-  <img src="docs/figures/gap-light.png" width="700" alt="Exact passes on 14 functions. Hand-built networks, including twins padded to the trained network's size, are read almost perfectly by every model. Gradient-trained networks for the same functions: Haiku 1, Sonnet 0, Opus 3, Fable 6 of 14.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/frontier-dark.png">
+  <img src="docs/figures/frontier-light.png" width="720" alt="Exact pass rate on size-matched hand-built twins versus gradient-trained networks for nine models. Every Claude and GPT model reads the hand-built twin (79 to 100 percent). Trained networks: 0 percent for Qwen3-30B, GPT-OSS-120B, GPT-6-Luna and Sonnet; Haiku 4, Opus 18, Fable 57, GPT-6.2-Sol 67 and GPT-6.2-Astra 100 percent.">
 </picture>
 
 **Most models can read a neural network a person built, but not one that training built, even when both compute the identical function and are the same size. Only the strongest models close the gap: GPT-6.2-Astra reads 6 of 6 trained networks, Fable 5.2 16 of 28.**
@@ -131,6 +131,11 @@ Models: Haiku 5.5, Sonnet 5.5, Opus 5.5 and Fable 5.2, with no tools; GPT-6.2-As
 
 ### Matched pairs and controls
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/gap-dark.png">
+  <img src="docs/figures/gap-light.png" width="700" alt="Exact passes on 14 functions. Hand-built networks, including twins padded to the trained network's size, are read almost perfectly by every Claude model. Gradient-trained networks for the same functions: Haiku 1, Sonnet 0, Opus 3, Fable 6 of 14.">
+</picture>
+
 Exact passes out of 14, same functions in every row:
 
 | network | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Fable 5.2 |
@@ -234,7 +239,7 @@ There is no hand-built versus trained gap at this scale, and the reason is infor
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/accuracy-dark.png">
-  <img src="docs/figures/accuracy-light.png" width="620" alt="Mean truth-table accuracy on trained networks: Haiku 67%, Sonnet 65%, Opus 88%, Fable 96%. Baselines that ignore the weights: constant answer 63%, best two-input rule 73%, linear threshold fit to the truth table 76%.">
+  <img src="docs/figures/accuracy-light.png" width="620" alt="Mean truth-table accuracy on trained networks: Haiku 67%, Sonnet 65%, Opus 88%, Fable 96%, GPT-6-Luna 33%, GPT-6.2-Sol 99%, GPT-6.2-Astra 100%. Baselines that ignore the weights: constant answer 63%, best two-input rule 73%, linear threshold fit to the truth table 76%.">
 </picture>
 </p>
 
@@ -245,7 +250,7 @@ The baselines ignore the weights: always giving the majority answer (63 percent)
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/worth-dark.png">
-  <img src="docs/figures/worth-light.png" width="620" alt="Median labeled examples a decision tree needs to match each model's reading: Haiku 40, Sonnet 33, Opus 220, Fable more than 913.">
+  <img src="docs/figures/worth-light.png" width="620" alt="Median labeled examples a decision tree needs to match each model's reading: Haiku 40, Sonnet 33, Opus 220, Fable more than 913, GPT-6-Luna 8 or fewer, GPT-6.2-Sol and GPT-6.2-Astra more than 1,024.">
 </picture>
 </p>
 
@@ -317,7 +322,7 @@ On larger trained networks (865 to 4,257 parameters, 14 to 16 inputs), Fable pas
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/calibration-dark.png">
-  <img src="docs/figures/calibration-light.png" width="620" alt="Mean confidence when correct is 94 to 96 for every model; when wrong it is 9 for Haiku, 20 for Sonnet, 57 for Opus and 64 for Fable">
+  <img src="docs/figures/calibration-light.png" width="620" alt="Mean confidence when correct is 94 to 99 for every model; when wrong it is 9 for Haiku, 20 for Sonnet, 57 for Opus, 64 for Fable, 1 for GPT-6-Luna and 91 for GPT-6.2-Sol; GPT-6.2-Astra was never wrong">
 </picture>
 </p>
 
