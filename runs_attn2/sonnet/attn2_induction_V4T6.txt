@@ -1,0 +1,38 @@
+I built this by reasoning only; I haven't run it. I checked the logic by hand but not against all 4096 sequences.
+
+**Layout.** The residual stream has R = 14. Dims 0–3 hold the token one-hot and dims 4–9 hold the position one-hot. Dims 10–13 are written by layer 1.
+
+**Layer 1 (previous-token head).**
+- The query at position t is 30·e_t, and the key at position u is e_{u+1}.
+- The score is therefore 30 exactly when u = t−1, and 0 otherwise.
+- The softmax is about 1 on position t−1. At t = 0 it can only attend to itself.
+- The value is the token one-hot. Wo writes it into dims 10–13, so each position j now carries onehot(token_{j−1}).
+- Position 0 gets its own token in this slot, which is wrong. Layer 2 suppresses position 0 as a key.
+
+**Layer 2 (induction head).**
+- The query has 100·onehot(token_t) in dims 0–3 and a constant 1 in dim 4. The constant comes from the sum of the position one-hot.
+- The key has the prev-token one-hot in dims 0–3. Dim 4 is the recency term 8·j for j ≥ 1, and −300 for j = 0.
+- The score is 100·[prev_j == token_t] + 8j. A matching key always scores at least 108, while a non-matching one scores at most 40.
+- Among matching keys, adjacent positions differ by 8 in score. The most recent match therefore takes almost all the weight, and the others contribute about e^−8 each.
+- The value is token_j, scaled by 3 and written into dims 10–13.
+- Wu reads dims 10–13 as the logits. The residual in those dims still holds the layer-1 prev-token one-hot at weight 1. The attention output adds 3 to the correct token. That gives a unique maximum of 4 against at most 1.
+
+**Why the match is correct.**
+- The most recent earlier u with token_u = token_t corresponds to the largest j = u+1 ≤ t whose prev-token slot equals token_t.
+- The case j = t works. If token_{t−1} = token_t, then u = t−1 and the prediction is token_t.
+- If token_t has appeared earlier, a real match exists at j = u+1 ≥ 1. The spurious position-0 match is suppressed by the −300 in dim 4, and the real match wins anyway.
+
+```json
+{"layers": [
+{"Wq": [[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[30,0,0,0,0,0],[0,30,0,0,0,0],[0,0,30,0,0,0],[0,0,0,30,0,0],[0,0,0,0,30,0],[0,0,0,0,0,30],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0]],
+ "Wk": [[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,1,0,0,0,0],[0,0,1,0,0,0],[0,0,0,1,0,0],[0,0,0,0,1,0],[0,0,0,0,0,1],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0],[0,0,0,0,0,0]],
+ "Wv": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]],
+ "Wo": [[0,0,0,0,0,0,0,0,0,0,1,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,1,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,1,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,1]]},
+{"Wq": [[100,0,0,0,0],[0,100,0,0,0],[0,0,100,0,0],[0,0,0,100,0],[0,0,0,0,1],[0,0,0,0,1],[0,0,0,0,1],[0,0,0,0,1],[0,0,0,0,1],[0,0,0,0,1],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0]],
+ "Wk": [[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,-300],[0,0,0,0,8],[0,0,0,0,16],[0,0,0,0,24],[0,0,0,0,32],[0,0,0,0,40],[1,0,0,0,0],[0,1,0,0,0],[0,0,1,0,0],[0,0,0,1,0]],
+ "Wv": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]],
+ "Wo": [[0,0,0,0,0,0,0,0,0,0,3,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,3,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,3,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,3]]}
+],
+"Wu": [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0],[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]],
+"confidence": 88}
+```

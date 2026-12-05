@@ -1,0 +1,39 @@
+## Construction
+
+The design is the standard two-layer induction circuit, with sharp attention so the argmax is exact.
+
+**Layer 1 (previous-token head).** Position t queries position t−1 using its positional one-hot. The score is 50·[u = t−1]. The value is the token one-hot of u, written into residual dims 9–11. After layer 1, x_t[9:12] ≈ onehot(token_{t−1}). For t = 0 the head can only attend to itself, which gives a spurious "previous token" for position 0. Layer 2 neutralizes that below.
+
+**Layer 2 (induction head).** The query at t is onehot(token_t) in dims 0–2, plus a constant 1 in coordinate 3 (the positional one-hot sums to 1). The key at u' is M·onehot(prev token) in coordinates 0–2, plus w(u') in coordinate 3, where w(u') = 100·u' for u' ≥ 1 and w(0) = −10000. So:
+
+- score(t, u') = 1000·[token_{u'−1} = token_t] + 100·u' − 10000·[u' = 0]
+
+Among real matches the largest u' wins, which is the most recent earlier occurrence u = u'−1 < t. Every match outscores every non-match (match ≥ 1100 > 500 ≥ any non-match score), and consecutive matches are separated by at least 100 in the exponent, so the attention is one-hot to within about e^−100. The value is onehot(token_{u'}) = onehot(token_{u+1}), written into dims 12–14, which Wu reads.
+
+**Checks (by hand):**
+- [0,1,2,0,1], t=3 (token 0): match at u'=1, value token_1 = 1. Correct.
+- [0,1,0,1,0], t=4 (token 0): most recent match is u'=3, value token_3 = 1. Correct.
+- [1,0,1,0,…], t=2 (token 1): match at u'=1, value token_1 = 0. Correct.
+
+**Error budget:** layer-1 leakage is at most 5·e^−50, and layer-2 leakage is about e^−100. The correct logit is ≈1 and the others are ≈0, so the argmax is unique on every graded position. Ungraded positions are unconstrained.
+
+Dimensions: R = 15, dk = 5 in both layers, dv = 3 in both layers. Layer 1 writes only dims 9–11 and layer 2 writes only dims 12–14, so neither overwrites the token or positional inputs.
+
+```json
+{"layers": [
+  {
+    "Wq": [[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[50,0,0,0,0],[0,50,0,0,0],[0,0,50,0,0],[0,0,0,50,0],[0,0,0,0,50],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0]],
+    "Wk": [[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[1,0,0,0,0],[0,1,0,0,0],[0,0,1,0,0],[0,0,0,1,0],[0,0,0,0,1],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0]],
+    "Wv": [[1,0,0],[0,1,0],[0,0,1],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]],
+    "Wo": [[0,0,0,0,0,0,0,0,0,1,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,1,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,1,0,0,0]]
+  },
+  {
+    "Wq": [[1,0,0,0,0],[0,1,0,0,0],[0,0,1,0,0],[0,0,0,1,0],[0,0,0,1,0],[0,0,0,1,0],[0,0,0,1,0],[0,0,0,1,0],[0,0,0,1,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0]],
+    "Wk": [[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,-10000,0],[0,0,0,100,0],[0,0,0,200,0],[0,0,0,300,0],[0,0,0,400,0],[0,0,0,500,0],[1000,0,0,0,0],[0,1000,0,0,0],[0,0,1000,0,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,0,0,0]],
+    "Wv": [[1,0,0],[0,1,0],[0,0,1],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]],
+    "Wo": [[0,0,0,0,0,0,0,0,0,0,0,0,1,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,1,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,1]]
+  }
+],
+"Wu": [[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[1,0,0],[0,1,0],[0,0,1]],
+"confidence": 85}
+```

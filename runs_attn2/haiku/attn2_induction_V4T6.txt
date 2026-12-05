@@ -1,0 +1,165 @@
+## Construction
+
+I use R = 15: residual dims 0–3 hold the token one-hot, 4–9 the position one-hot, 10–13 a "previous token" feature P, and 14 is unused. Every row vector x is multiplied on the left, so each matrix has one row per residual dim.
+
+**Layer 1 (previous-token head).** Position p (p ≥ 1) queries for key position p−1 with score 30. Keys are the position one-hots. Position 0 has a zero query, so it attends only to itself. The head's value is the token one-hot, written to dims 10–13. After layer 1, x_p carries P_p = onehot(token_{p−1}), with leakage about e^{−30}.
+
+**Layer 2 (induction head).**
+- Query at t: the token one-hot of t (dims 0–3, so it matches onehot(c)), plus a constant 1 in dim 4. The constant comes from the position one-hot, which always sums to 1.
+- Key at p: 200·P_p in dims 0–3, plus 20·p in dim 4 (the recency term, from the position one-hot).
+- Score: s[t,p] = 200·[prev_p = c] + 20·p.
+- Any matching position beats any non-matching one, since the non-matching scores are at most 100 and the matching scores are at least 200. Among matches, the largest p wins, which is the most recent u+1. Adjacent matches differ by 20 in score, so leakage is about e^{−20}.
+- Value at p: onehot(token_p). Output is written back to dims 0–3 scaled by 10.
+
+**Readout.** Logits = onehot(c) + 10·onehot(target) + negligible leakage. The target wins by a margin of at least 9, so the argmax is unique.
+
+**Edge cases.**
+- If token_0 = c, position 0 can also match, but its score is 200 against at least 220 for the real match at p = 1. Position 0 is therefore never the winner when a graded match exists.
+- If token_t = token_{t−1}, then p = t is a valid key and is handled by the same recency ordering.
+
+**Checks.**
+- [0,1,2,0,·] at t=3, c=0: match p=1, prediction token_1 = 1. ✓
+- [0,1,0,1,0] at t=4, c=0: matches at p=1 (score 220) and p=3 (score 260). The winner is p=3, prediction token_3 = 1. ✓
+
+The result is correct up to softmax leakage of order e^{−20}, which is far below the logit margin, so it should be exactly correct on all 4096 sequences. Confidence is not 100 because I checked the construction by hand rather than running it.
+
+```json
+{"layers": [
+  {
+    "Wq": [
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [30,0,0,0,0,0],
+      [0,30,0,0,0,0],
+      [0,0,30,0,0,0],
+      [0,0,0,30,0,0],
+      [0,0,0,0,30,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0]
+    ],
+    "Wk": [
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [1,0,0,0,0,0],
+      [0,1,0,0,0,0],
+      [0,0,1,0,0,0],
+      [0,0,0,1,0,0],
+      [0,0,0,0,1,0],
+      [0,0,0,0,0,1],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0],
+      [0,0,0,0,0,0]
+    ],
+    "Wv": [
+      [1,0,0,0],
+      [0,1,0,0],
+      [0,0,1,0],
+      [0,0,0,1],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0]
+    ],
+    "Wo": [
+      [0,0,0,0,0,0,0,0,0,0,1,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,1,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,1,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,1,0]
+    ]
+  },
+  {
+    "Wq": [
+      [1,0,0,0,0],
+      [0,1,0,0,0],
+      [0,0,1,0,0],
+      [0,0,0,1,0],
+      [0,0,0,0,1],
+      [0,0,0,0,1],
+      [0,0,0,0,1],
+      [0,0,0,0,1],
+      [0,0,0,0,1],
+      [0,0,0,0,1],
+      [0,0,0,0,0],
+      [0,0,0,0,0],
+      [0,0,0,0,0],
+      [0,0,0,0,0],
+      [0,0,0,0,0]
+    ],
+    "Wk": [
+      [0,0,0,0,0],
+      [0,0,0,0,0],
+      [0,0,0,0,0],
+      [0,0,0,0,0],
+      [0,0,0,0,0],
+      [0,0,0,0,20],
+      [0,0,0,0,40],
+      [0,0,0,0,60],
+      [0,0,0,0,80],
+      [0,0,0,0,100],
+      [200,0,0,0,0],
+      [0,200,0,0,0],
+      [0,0,200,0,0],
+      [0,0,0,200,0],
+      [0,0,0,0,0]
+    ],
+    "Wv": [
+      [1,0,0,0],
+      [0,1,0,0],
+      [0,0,1,0],
+      [0,0,0,1],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0]
+    ],
+    "Wo": [
+      [10,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,10,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,0,10,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,0,0,10,0,0,0,0,0,0,0,0,0,0,0]
+    ]
+  }
+],
+"Wu": [
+  [1,0,0,0],
+  [0,1,0,0],
+  [0,0,1,0],
+  [0,0,0,1],
+  [0,0,0,0],
+  [0,0,0,0],
+  [0,0,0,0],
+  [0,0,0,0],
+  [0,0,0,0],
+  [0,0,0,0],
+  [0,0,0,0],
+  [0,0,0,0],
+  [0,0,0,0],
+  [0,0,0,0],
+  [0,0,0,0]
+],
+"confidence": 85}
+```
