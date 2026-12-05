@@ -1,0 +1,122 @@
+$ mkdir -p /tmp/wk && cd /tmp/wk && python3 -I -c "
+import json,itertools
+n=json.load(open('$PWD/net.json'))
+print(n['n_inputs'],[ (len(l['W']),l['act']) for l in n['layers']])
+for l in n['layers']:
+  for r,b in zip(l['W'],l['b']): print(r,b)
+"
+
+$ python3 -I -c "
+import json,itertools
+n=json.load(open('net.json'))
+print(n['n_inputs'],[ (len(l['W']),l['act']) for l in n['layers']])
+for l in n['layers']:
+  for r,b in zip(l['W'],l['b']): print(r,b)
+"
+
+$ python3 -I -c "
+import json,itertools
+import numpy as np
+n=json.load(open('net.json'))
+X=np.array(list(itertools.product([0,1],repeat=14)))
+h=X.T.astype(float)
+for l in n['layers']:
+  z=np.array(l['W'])@h+np.array(l['b'])[:,None]
+  h={'relu':np.maximum(z,0),'step':(z>0)*1.,'linear':z}[l['act']]
+y=(h[0]>0.5).astype(int)
+print(y.mean())
+T=dict(zip(map(tuple,X),y))
+rel=[i for i in range(14) if any(T[k]!=T[k[:i]+(1-k[i],)+k[i+1:]] for k in T)]
+print(rel)
+import collections
+tt=collections.defaultdict(set)
+for k,v in T.items(): tt[tuple(k[i] for i in rel)].add(v)
+for k in sorted(tt): print(k,tt[k])
+"
+
+$ python3 -I -c "
+import json,itertools,collections
+n=json.load(open('net.json'))
+def f(x):
+  h=list(x)
+  for l in n['layers']:
+    z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(l['W'],l['b'])]
+    h=[max(v,0) if l['act']=='relu' else (1. if v>0 else 0.) if l['act']=='step' else v for v in z]
+  return int(h[0]>0.5)
+T={k:f(k) for k in itertools.product([0,1],repeat=14)}
+print(sum(T.values()))
+rel=[i for i in range(14) if any(T[k]!=T[k[:i]+(1-k[i],)+k[i+1:]] for k in T)]
+print(rel)
+tt=collections.defaultdict(set)
+for k,v in T.items(): tt[tuple(k[i] for i in rel)].add(v)
+for k in sorted(tt): print(k,tt[k])
+"
+
+$ python3 -I -c "import sympy;print(sympy.__version__)"; ls /usr/local/bin/python3* /opt/homebrew/bin/python3* 2>/dev/null
+
+$ mkdir -p /tmp/wk && cat > /tmp/wk/a.py <<'EOF'
+import json,itertools,sys
+n=json.load(open(sys.argv[1]))
+def f(x):
+  h=list(x)
+  for l in n['layers']:
+    z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(l['W'],l['b'])]
+    h=[max(v,0) if l['act']=='relu' else (1. if v>0 else 0.) if l['act']=='step' else v for v in z]
+  return int(h[0]>0.5)
+rel=[0,1,4,5,7,9,10,11,12,13]
+k=len(rel)
+on=set()
+for m in itertools.product([0,1],repeat=k):
+  x=[0]*14
+  for i,v in zip(rel,m): x[i]=v
+  if f(x): on.add(m)
+# prime implicants: terms as tuples with None
+def covers(t):
+  fr=[i for i,v in enumerate(t) if v is None]
+  for bits in itertools.product([0,1],repeat=len(fr)):
+    m=list(t)
+    for i,b in zip(fr,bits): m[i]=b
+    yield tuple(m)
+cur=set(on); primes=set()
+while cur:
+  nxt=set(); used=set()
+  for t in cur:
+    for i in range(k):
+      if t[i] is not None:
+        u=list(t);u[i]=1-t[i];u=tuple(u)
+        if u in cur:
+          w=list(t);w[i]=None;nxt.add(tuple(w));used.add(t)
+  primes|=cur-used; cur=nxt
+primes=list(primes)
+print(len(primes))
+# greedy cover
+unc=set(on);sel=[]
+cov={p:set(covers(p)) for p in primes}
+while unc:
+  p=max(primes,key=lambda p:(len(cov[p]&unc),-sum(v is not None for v in p)))
+  sel.append(p);unc-=cov[p]
+def s(p): return "("+" and ".join(("x%d"%rel[i]) if v else ("not x%d"%rel[i]) for i,v in enumerate(p) if v is not None)+")"
+expr=" or ".join(s(p) for p in sel)
+print(len(sel));print(expr)
+# verify full
+ok=all(f(x)==eval(expr,{},{"x%d"%i:x[i] for i in range(14)}) for x in itertools.product([0,1],repeat=14))
+print(ok)
+EOF
+cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpau9w7_oi && python3 -I /tmp/wk/a.py net.json
+
+=== FINAL ===
+I worked out the function by running the network on all 16,384 possible inputs and checking its exact behavior.
+
+**What I found:**
+- The network has three layers: 24 relu units, then 16 relu units, then one linear output.
+- Only 10 of the 14 inputs affect the output: x0, x1, x4, x5, x7, x9, x10, x11, x12 and x13. Inputs x2, x3, x6 and x8 never change it.
+- I built the truth table over those 10 inputs, found its 23 prime implicants, and picked a covering set of them. Six terms are enough.
+- I then compared the resulting expression with the network on all 16,384 inputs, and they agree on every one. The expression is exactly equivalent.
+
+The cover was chosen greedily, so this six-term expression may not be the shortest possible, but that doesn't affect whether it's correct.
+
+```json
+{"expr": "(not x7 and x9 and x11 and not x13) or (x0 and x1 and x4 and not x9) or (x0 and x7 and x9 and x13) or (not x1 and not x5 and not x7 and x10) or (not x1 and not x10 and x12 and not x13) or (x4 and x7 and not x9 and x10)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

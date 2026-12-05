@@ -1,0 +1,109 @@
+$ mkdir -p /tmp/wk && cd /tmp/wk && cat > a.py <<'EOF'
+import json,itertools,sys
+n=json.load(open(sys.argv[1]))
+def run(x):
+    h=list(x)
+    for L in n['layers']:
+        z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(L['W'],L['b'])]
+        a=L['act']
+        h=[max(v,0) if a=='relu' else (1 if v>0 else 0) if a=='step' else v for v in z]
+    return int(h[0]>0.5)
+N=n['n_inputs']
+T={x:run(x) for x in itertools.product([0,1],repeat=N)}
+ones=[x for x in T if T[x]]
+print(N,len(ones))
+for i in range(N):
+    print(i, sum(T[x]!=T[x[:i]+(1-x[i],)+x[i+1:]] for x in T))
+print([L['act'] for L in n['layers']],[len(L['b']) for L in n['layers']])
+if len(ones)<40: print(ones)
+EOF
+python3 -I a.py "$OLDPWD/net.json"
+
+$ cd /tmp/wk && cat > b.py <<'EOF'
+import json,itertools,sys
+exec(open('a.py').read().split('ones=')[0])
+from sympy import symbols
+from sympy.logic import SOPform
+from sympy.logic.boolalg import simplify_logic
+V=[i for i in range(10) if i!=2]
+s=symbols(' '.join(f'x{i}' for i in V))
+m=[[x[i] for i in V] for x in T if T[x] and x[2]==0]
+f=SOPform(s,m)
+print(f); print(len(f.args))
+EOF
+python3 -I b.py "$OLDPWD/net.json"
+
+$ cd /tmp/wk && cat > c.py <<'EOF'
+import json,itertools,sys
+exec(open('a.py').read().split('ones=')[0])
+# ANF
+f={x:T[x] for x in T}
+a=dict(f)
+for i in range(10):
+    for x in a:
+        if x[i]==1:
+            y=x[:i]+(0,)+x[i+1:]
+    a2=dict(a)
+    for x in a:
+        if x[i]==1: a2[x]=a[x]^a[x[:i]+(0,)+x[i+1:]]
+    a=a2
+terms=[tuple(i for i in range(10) if x[i]) for x in a if a[x]]
+print(len(terms)); print(sorted(terms,key=len)[:60])
+EOF
+python3 -I c.py "$OLDPWD/net.json"
+
+$ cd /tmp/wk && cat > d.py <<'EOF'
+import json,itertools,sys
+exec(open('a.py').read().split('ones=')[0])
+V=[0,1,3,4,5,6,7,8,9]
+def cover(val):
+    on={x for x in T if T[x]==val and x[2]==0}
+    cubes=[]
+    for c in itertools.product([0,1,None],repeat=9):
+        free=[k for k in range(9) if c[k] is None]
+        ok=True;pts=[]
+        for bits in itertools.product([0,1],repeat=len(free)):
+            x=[0]*10
+            for k in range(9):
+                x[V[k]]=c[k] if c[k] is not None else 0
+            for k,b in zip(free,bits): x[V[k]]=b
+            x=tuple(x)
+            if x not in on: ok=False;break
+            pts.append(x)
+        if ok: cubes.append((c,frozenset(pts)))
+    # primes
+    sets=[s for _,s in cubes]
+    primes=[(c,s) for c,s in cubes if not any(s<t for t in sets)]
+    left=set(on);sel=[]
+    while left:
+        c,s=max(primes,key=lambda p:len(p[1]&left))
+        sel.append(c);left-=s
+    return sel
+def fmt(c):
+    return '('+' and '.join(('' if v else 'not ')+f'x{V[k]}' for k,v in enumerate(c) if v is not None)+')'
+for val in (1,0):
+    s=cover(val);print(val,len(s));print(' or '.join(map(fmt,s)))
+EOF
+python3 -I d.py "$OLDPWD/net.json"
+
+$ cd /tmp/wk && cat > e.py <<'EOF'
+exec(open('a.py').read().split('ones=')[0])
+e="(x0 and x3 and not x9) or (x1 and x6 and x9) or (x5 and x7 and x9) or (x1 and x4 and x8) or (x0 and not x4 and x7)"
+print(sum(T[x]!=int(bool(eval(e,{f'x{i}':x[i] for i in range(10)}))) for x in T))
+EOF
+python3 -I e.py "$OLDPWD/net.json"
+
+=== FINAL ===
+The network computes an OR of five three-input AND terms. Input x2 has no effect on the output. I checked this expression against the network on all 1,024 inputs and it matched on every one.
+
+How I got there:
+1. **Ran the network on every input.** The network has 64 ReLU units followed by one linear output. It outputs 1 on 480 of the 1,024 inputs.
+2. **Checked which inputs matter.** Flipping x2 never changes the output. Every other input does change it for some inputs.
+3. **Found a short formula.** I listed every AND term that never covers an input where the network outputs 0. Then I picked terms greedily until every input with output 1 was covered. Five terms were enough.
+4. **Checked the formula.** It disagreed with the network on 0 of the 1,024 inputs.
+
+```json
+{"expr": "(x0 and x3 and not x9) or (x1 and x6 and x9) or (x5 and x7 and x9) or (x1 and x4 and x8) or (x0 and not x4 and x7)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

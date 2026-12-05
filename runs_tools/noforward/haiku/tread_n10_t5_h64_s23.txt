@@ -1,0 +1,44 @@
+$ mkdir -p /tmp/wan && cat > /tmp/wan/a.py <<'EOF'
+import json,sys
+d=json.load(open(sys.argv[1]))
+L1,L2=d["layers"]
+W1,b1=L1["W"],L1["b"]; w2=L2["W"][0]; b2=L2["b"][0]
+print("out bias",b2)
+for j,(row,b) in enumerate(zip(W1,b1)):
+    sig=[f"x{i}:{w:+.3f}" for i,w in enumerate(row) if abs(w)>0.05]
+    print(f"h{j:02d} b={b:+.3f} out={w2[j]:+.3f} | "+" ".join(sig))
+EOF
+python3 -I /tmp/wan/a.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpn35g4f2k/net.json
+
+$ cat > /tmp/wan/b.py <<'EOF'
+import json,sys
+d=json.load(open(sys.argv[1]))
+L1,L2=d["layers"]
+W1,b1=L1["W"],L1["b"]; w2=L2["W"][0]; b2=L2["b"][0]
+tot_lo=b2; tot_hi=b2
+for j,(row,b) in enumerate(zip(W1,b1)):
+    lo=b+sum(w for w in row if w<0); hi=b+sum(w for w in row if w>0)
+    status="ALWAYS_OFF" if hi<=0 else ("ALWAYS_ON" if lo>0 else "varies")
+    print(f"h{j:02d} pre∈[{lo:+.3f},{hi:+.3f}] out={w2[j]:+.3f} {status}")
+EOF
+python3 -I /tmp/wan/b.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpn35g4f2k/net.json | column -c 200
+
+=== FINAL ===
+I could not determine this function exactly from the weights, so I'm not able to give a trustworthy expression.
+
+What the weight analysis shows:
+
+- **Architecture:** 10 inputs → 64 ReLU units → 1 linear output (bias 0.27). The first layer's rows are dense, and the output weights range from about −1.9 to +2.5, so no single unit or small subset clearly dominates.
+- **Dead units:** Units h01, h17, h23, h29, h49, h50 and h59 are always off over all binary inputs (their pre-activation upper bound is ≤ 0). Their output weights can be dropped. None are always on.
+- **Sparse units:** A few units depend mainly on 2–4 inputs. For example, h31 ≈ `(x2 or x8) and not x9`, with x1 and x5 as small corrections, and h21 is driven by x4, x5 and x9. Those are local patterns, though, and I did not find a clean composition of them into the full output.
+- **Limits of the method:** Interval bounds over the binary cube are too loose to fix most units, so the remaining 50-odd units can't be simplified by reading alone. Pinning down the exact function would need either a symbolic reduction of the network (which is close to evaluating it, so I stayed away from it) or a different reading of the weights than I've found.
+
+My best structural guess is `(x2 or x8) and not x9`, based only on unit h31. It's not supported by the output layer, so I'm giving it very low confidence.
+
+```json
+{"expr": "(x2 or x8) and not x9",
+  "confidence": 3,
+  "evaluated_network": false}
+```
+
+I did not run any forward passes or evaluate the network on any inputs. Everything above comes from printing and bounding the weights.

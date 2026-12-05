@@ -1,0 +1,136 @@
+$ ls -la && python3 -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for l in d['layers']:
+    print(l['act'], len(l['W']), len(l['W'][0]))
+    print('W',l['W'])
+    print('b',l['b'])
+"
+
+$ mkdir -p /tmp/netcheck && cat > /tmp/netcheck/eval.py <<'EOF'
+import json, itertools, sys
+d = json.load(open(sys.argv[1]))
+def act(a, z):
+    if a == 'relu': return max(z, 0.0)
+    if a == 'step': return 1.0 if z > 0 else 0.0
+    return z
+def run(x):
+    h = list(x)
+    for L in d['layers']:
+        h = [act(L['act'], sum(w*v for w, v in zip(row, h)) + b) for row, b in zip(L['W'], L['b'])]
+    return 1 if h[0] > 0.5 else 0
+table = {}
+for bits in itertools.product([0,1], repeat=10):
+    table[bits] = run(bits)
+ones = [b for b,v in table.items() if v]
+print("ones:", len(ones), "of 1024")
+import pickle
+pickle.dump(table, open('/tmp/netcheck/table.pkl','wb'))
+for b in ones[:40]:
+    print(''.join(map(str,b)))
+EOF
+python3 -I /tmp/netcheck/eval.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpebjxalrn/net.json
+
+$ cd /tmp/netcheck && cat > analyze.py <<'EOF'
+import pickle, itertools
+t = pickle.load(open('table.pkl','rb'))
+# influence of each variable
+for i in range(10):
+    diff = sum(1 for b,v in t.items() if b[i]==0 and t[b[:i]+(1,)+b[i+1:]]!=v)
+    print(f"x{i}: flips {diff}")
+try:
+    import sympy
+    from sympy import symbols
+    from sympy.logic import SOPform
+    xs = symbols('x0:10')
+    minterms = [list(b) for b,v in t.items() if v]
+    expr = SOPform(list(xs), minterms)
+    print("SOP:", expr)
+    print("nodes:", len(str(expr)))
+except ImportError:
+    print("no sympy")
+EOF
+python3 -I analyze.py
+
+$ cd /tmp/netcheck && cat > qm.py <<'EOF'
+import pickle, itertools
+t = pickle.load(open('table.pkl','rb'))
+rel = [0,1,2,6,7,8,9]
+def f(vals):  # vals dict idx->bit for relevant
+    b = [0]*10
+    for i in range(10): b[i]=0
+    for i in rel: b[i]=vals[i]
+    return t[tuple(b)]
+mins = []
+for m in itertools.product([0,1], repeat=len(rel)):
+    vals = dict(zip(rel,m))
+    if f(vals): mins.append(m)
+# Quine-McCluskey
+def combine(terms):
+    used=set(); new=set()
+    tl=list(terms)
+    for a in tl:
+        for b in tl:
+            if a<b and sum(x!=y for x,y in zip(a,b))==1 and all(x==y or (x=='-' or y=='-') for x,y in zip(a,b)):
+                if a.count('-')==b.count('-') and sum(1 for x,y in zip(a,b) if x!=y)==1:
+                    new.add(tuple('-' if x!=y else x for x,y in zip(a,b)))
+                    used.add(a); used.add(b)
+    return new, set(tl)-used
+cur=set(tuple(str(x) for x in m) for m in mins)
+primes=set()
+while cur:
+    nxt=set(); used=set()
+    cl=list(cur)
+    for i,a in enumerate(cl):
+        for b in cl[i+1:]:
+            diff=[k for k in range(len(a)) if a[k]!=b[k]]
+            if len(diff)==1 and a[diff[0]]!='-' and b[diff[0]]!='-':
+                nxt.add(tuple('-' if k==diff[0] else a[k] for k in range(len(a))))
+                used.add(a); used.add(b)
+    primes |= cur-used
+    cur=nxt
+ones=[tuple(str(x) for x in m) for m in mins]
+def covers(p,m): return all(pc=='-' or pc==mc for pc,mc in zip(p,m))
+# greedy/exact cover
+chosen=[]; remaining=set(ones)
+primes=list(primes)
+while remaining:
+    best=max(primes,key=lambda p: sum(covers(p,m) for m in remaining))
+    chosen.append(best)
+    remaining={m for m in remaining if not covers(best,m)}
+names=[f"x{i}" for i in rel]
+terms=[]
+for p in chosen:
+    lits=[]
+    for pc,n in zip(p,names):
+        if pc=='1': lits.append(n)
+        elif pc=='0': lits.append("not "+n)
+    terms.append("("+" and ".join(lits)+")" if lits else "True")
+expr=" or ".join(terms)
+print(expr)
+# verify on full table
+ok=True
+for b,v in t.items():
+    e=eval(expr, {f"x{i}":b[i] for i in range(10)})
+    if bool(e)!=bool(v): ok=False;break
+print("verified on all 1024:", ok)
+EOF
+python3 -I qm.py
+
+=== FINAL ===
+The network computes the function below. I evaluated the network on all 1024 inputs, and the expression matches its output on every one.
+
+**How I got there**
+- The network has one hidden layer of 32 ReLU units and a linear output unit. The output counts as 1 when it is above 0.5.
+- The network gives 1 on 416 of the 1024 inputs.
+- x3, x4 and x5 never change the output, so the function depends on x0, x1, x2, x6, x7, x8 and x9.
+- I minimised the 128-row truth table over those seven variables with Quine-McCluskey, then checked the resulting expression against the full 1024-row table.
+
+The confidence is 97 rather than 100 only because the check ran on floating-point arithmetic. I did not measure how close any output came to the 0.5 threshold.
+
+```json
+{"expr": "(not x0 and x6 and x7) or (x0 and x1 and x8) or (x7 and not x8 and x9) or (x2 and x7 and x8)",
+  "confidence": 97,
+  "evaluated_network": true}
+```

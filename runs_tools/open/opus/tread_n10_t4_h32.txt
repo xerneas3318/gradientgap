@@ -1,0 +1,75 @@
+$ mkdir -p /tmp/scr && cat > /tmp/scr/a.py <<'EOF'
+import json,itertools,sys
+n=json.load(open(sys.argv[1]))
+def run(x):
+    h=list(x)
+    for L in n["layers"]:
+        z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(L["W"],L["b"])]
+        a=L["act"]
+        h=[max(v,0) if a=="relu" else (1 if v>0 else 0) if a=="step" else v for v in z]
+    return int(h[0]>0.5)
+T=[]
+for i in range(1024):
+    x=[(i>>k)&1 for k in range(10)]
+    if run(x): T.append(i)
+print(len(T))
+# truth table minimization via sympy
+from sympy import symbols
+from sympy.logic import SOPform
+xs=symbols('x0:10')
+print(SOPform(xs,[[(i>>k)&1 for k in range(10)] for i in T]))
+EOF
+python3 -I /tmp/scr/a.py net.json
+
+$ cat >> /tmp/scr/a.py <<'EOF'
+EOF
+sed -i '' '/sympy/,$d' /tmp/scr/a.py; cat >> /tmp/scr/a.py <<'EOF'
+S=set(T)
+for k in range(10):
+    print(k, sum(((i in S)!=((i^(1<<k)) in S)) for i in range(1024)))
+print(json.dumps([[len(L["W"]),L["act"]] for L in n["layers"]]))
+EOF
+python3 -I /tmp/scr/a.py net.json
+
+$ cat >> /tmp/scr/a.py <<'EOF'
+V=[0,1,2,6,7,8,9]
+rows=[]
+for j in range(128):
+    i=sum(((j>>t)&1)<<V[t] for t in range(7))
+    rows.append((tuple((j>>t)&1 for t in range(7)), i in S))
+# Quine-McCluskey simple
+ones=[r for r,v in rows if v]
+import itertools
+def covers(imp,r): return all(c is None or c==b for c,b in zip(imp,r))
+onesset=set(ones)
+imps=set()
+for pat in itertools.product([0,1,None],repeat=7):
+    pts=[r for r in itertools.product([0,1],repeat=7) if covers(pat,r)]
+    if all(p in onesset for p in pts): imps.add(pat)
+prime=[p for p in imps if not any(q!=p and all(a is None or a==b for a,b in zip(q,p)) for q in imps)]
+for p in sorted(prime,key=lambda p:sum(c is None for c in p),reverse=True):
+    print(' and '.join(('' if c else 'not ')+'x%d'%V[t] for t,c in enumerate(p) if c is not None))
+EOF
+python3 -I /tmp/scr/a.py net.json | tail -n +13
+
+$ cat >> /tmp/scr/a.py <<'EOF'
+for k in range(1,len(prime)+1):
+    found=None
+    for c in itertools.combinations(prime,k):
+        if all(any(covers(p,r) for p in c) for r in ones): found=c;break
+    if found: break
+e=' or '.join('('+' and '.join(('' if c else 'not ')+'x%d'%V[t] for t,c in enumerate(p) if c is not None)+')' for p in found)
+print(e)
+ok=all(eval(e,{},{f'x{k}':(i>>k)&1 for k in range(10)})==(i in S) for i in range(1024))
+print(ok)
+EOF
+python3 -I /tmp/scr/a.py net.json | tail -2
+
+=== FINAL ===
+I ran the network on all 1024 possible inputs. It outputs 1 for 416 of them. Inputs x3, x4 and x5 never change the output. I found the prime implicants of the truth table, picked a smallest set of them that covers every true case, and checked the resulting expression against all 1024 inputs. It matched every one.
+
+```json
+{"expr": "(x0 and x1 and x8) or (x2 and x7 and x8) or (x7 and not x8 and x9) or (not x0 and x6 and x7)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

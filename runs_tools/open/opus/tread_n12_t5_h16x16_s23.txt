@@ -1,0 +1,46 @@
+$ mkdir -p /tmp/scr && cat > /tmp/scr/a.py <<'EOF'
+import json,itertools,sys
+n=json.load(open(sys.argv[1]))
+def run(x):
+    h=x
+    for L in n['layers']:
+        z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(L['W'],L['b'])]
+        a=L['act']
+        h=[max(v,0) if a=='relu' else (1 if v>0 else 0) if a=='step' else v for v in z]
+    return int(h[0]>0.5)
+N=n['n_inputs']
+T={x:run(x) for x in itertools.product([0,1],repeat=N)}
+print(sum(T.values()))
+rel=[i for i in range(N) if any(T[x]!=T[x[:i]+(1-x[i],)+x[i+1:]] for x in T)]
+print("relevant",rel)
+for L in n['layers']: print(L['act'],len(L['W']))
+ones=[x for x in T if T[x]]
+from collections import Counter
+print(Counter(tuple(x[i] for i in rel) for x in ones).most_common(40))
+EOF
+python3 -I /tmp/scr/a.py net.json
+
+$ cat >> /tmp/scr/a.py <<'EOF'
+from sympy import symbols
+from sympy.logic import SOPform
+S=symbols(' '.join(f'x{i}' for i in rel))
+m=sorted(set(tuple(x[i] for i in rel) for x in ones))
+e=SOPform(S,[list(t) for t in m])
+print(e)
+s=str(e).replace('&',' and ').replace('|',' or ').replace('~','not ')
+print(s)
+ok=all(bool(eval(s,{f'x{i}':x[i] for i in range(N)}))==bool(T[x]) for x in T)
+print(ok)
+EOF
+python3 -I /tmp/scr/a.py net.json 2>&1 | tail -3
+
+$ cd /tmp/scr && python3 -m venv v >/dev/null && v/bin/pip -q install sympy && cd - >/dev/null && /tmp/scr/v/bin/python -I /tmp/scr/a.py net.json 2>&1 | tail -3
+
+=== FINAL ===
+The network computes an OR of five AND-terms over 10 of the 12 inputs; x9 and x11 have no effect on the output. I ran the network on all 4,096 inputs and found 1,136 that output 1. I then used sympy to reduce those cases to a minimal sum-of-products form. That formula matches the network on every one of the 4,096 inputs, so the equivalence is exhaustively checked, not estimated.
+
+```json
+{"expr": "(x0 and x1 and x7 and not x8) or (x0 and x5 and x7 and not x2) or (x1 and x6 and x8 and not x3) or (x10 and x2 and x8 and not x1) or (x1 and x8 and not x4 and not x7)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

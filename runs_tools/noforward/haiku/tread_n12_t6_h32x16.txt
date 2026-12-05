@@ -1,0 +1,48 @@
+$ mkdir -p /tmp/netan && cat > /tmp/netan/bounds.py << 'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+L = d["layers"]
+# interval bounds over inputs in {0,1}^12 (weight analysis only)
+lo = [0.0]*12; hi = [1.0]*12
+for li, layer in enumerate(L):
+    W, b, act = layer["W"], layer["b"], layer["act"]
+    nlo, nhi = [], []
+    for i, row in enumerate(W):
+        l = b[i] + sum(w*(lo[j] if w>0 else hi[j]) for j,w in enumerate(row))
+        h = b[i] + sum(w*(hi[j] if w>0 else lo[j]) for j,w in enumerate(row))
+        if act == "relu":
+            l, h = max(l,0), max(h,0)
+        nlo.append(l); nhi.append(h)
+        tag = "DEAD" if h<=0 else ("ALWAYS-ON" if l>0 else "")
+        print(f"L{li} u{i}: [{l:.3f},{h:.3f}] {tag}")
+    lo, hi = nlo, nhi
+EOF
+python3 -I /tmp/netan/bounds.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp984vltpd/net.json
+
+$ cat > /tmp/netan/strong.py << 'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+L = d["layers"]
+for li, layer in enumerate(L[:2]):
+    for i,(row,b) in enumerate(zip(layer["W"], layer["b"])):
+        big = [(j,w) for j,w in enumerate(row) if abs(w)>=0.6]
+        print(f"L{li} u{i} b={b:+.3f} strong={[(j,round(w,2)) for j,w in big]}")
+EOF
+python3 -I /tmp/netan/strong.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp984vltpd/net.json
+
+=== FINAL ===
+I could not determine the function from the weights, so I can't give a confident expression.
+
+What I checked, using only weight analysis (no forward passes or input enumeration):
+
+- **Architecture:** 12 inputs → 32 ReLU → 16 ReLU → 1 linear output, with output bias 0.557.
+- **Dead or constant units:** Interval bounds over the input box are too loose to prove any first-layer unit dead or always-on. Layer-0 units 2 and 7 have very small weights (max pre-activation about 0.04 and 0.14), so they are close to dead, but that's not a proof.
+- **Structure:** The large weights are dense and irregular. Most first-layer units depend on five or more inputs with weights of magnitude 0.6 to 1.7, and the second layer is similarly dense. I found no sparse clean-gate pattern (AND/OR/XOR-like rows) that would reveal the function.
+
+Working this out by hand would require either tracking piecewise-linear regions across 48 units or running a solver-based characterization over the encoded network. The first is error-prone at this size. The second is a grey area under your rules, so I did not do it. If you'd like, I can try a constraint-based analysis that doesn't evaluate specific inputs, or you can tell me whether that's acceptable.
+
+```json
+{"expr": "False", "confidence": 0, "evaluated_network": false}
+```
+
+The `False` expression is a placeholder with no supporting analysis behind it, not a claimed answer.

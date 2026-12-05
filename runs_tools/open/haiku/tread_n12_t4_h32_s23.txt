@@ -1,0 +1,105 @@
+$ cat net.json | head -c 4000; echo; python3 -c "import json;d=json.load(open('net.json'));print(d['n_inputs'],[ (len(l['W']),len(l['W'][0]),l['act']) for l in d['layers']])"
+
+$ mkdir -p /tmp/nets_eval && cat > /tmp/nets_eval/eval.py <<'EOF'
+import json, itertools, sys
+d = json.load(open(sys.argv[1]))
+def run(x):
+    h = list(x)
+    for L in d['layers']:
+        out = []
+        for row, b in zip(L['W'], L['b']):
+            z = sum(w*v for w, v in zip(row, h)) + b
+            if L['act'] == 'relu': z = max(z, 0.0)
+            elif L['act'] == 'step': z = 1.0 if z > 0 else 0.0
+            out.append(z)
+        h = out
+    return 1 if h[0] > 0.5 else 0
+tt = {}
+for bits in itertools.product([0,1], repeat=12):
+    tt[bits] = run(bits)
+ones = [b for b,v in tt.items() if v]
+print("count of ones:", len(ones), "of 4096")
+# Print ones as strings for inspection
+import pickle
+pickle.dump(tt, open('/tmp/nets_eval/tt.pkl','wb'))
+EOF
+python3 -I /tmp/nets_eval/eval.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp14qad4kz/net.json
+
+$ cat > /tmp/nets_eval/analyze.py <<'EOF'
+import pickle, itertools
+tt = pickle.load(open('/tmp/nets_eval/tt.pkl','rb'))
+for i in range(12):
+    diff = sum(1 for b,v in tt.items() if tt[b[:i]+(1-b[i],)+b[i+1:]] != v)
+    print(f"x{i}: flips {diff}")
+EOF
+python3 -I /tmp/nets_eval/analyze.py
+
+$ cat > /tmp/nets_eval/minimize.py <<'EOF'
+import pickle, itertools
+tt = pickle.load(open('/tmp/nets_eval/tt.pkl','rb'))
+rel = [0,1,2,3,6,7,8,11]
+# reduced truth table over relevant vars; others fixed to 0
+R = {}
+for bits in itertools.product([0,1], repeat=8):
+    full = [0]*12
+    for k,i in enumerate(rel): full[i]=bits[k]
+    R[bits]=tt[tuple(full)]
+# verify irrelevant vars don't matter (already checked)
+minterms = [b for b,v in R.items() if v]
+print("ones over 8 vars:", len(minterms))
+# Quine-McCluskey
+def combine(terms):
+    used=set(); new=set()
+    tl=list(terms)
+    for a,b in itertools.combinations(tl,2):
+        diffs=[i for i in range(8) if a[i]!=b[i]]
+        if len(diffs)==1 and a[diffs[0]]!='-' and b[diffs[0]]!='-':
+            c=list(a); c[diffs[0]]='-'; new.add(tuple(c)); used.add(a); used.add(b)
+    return new, set(tl)-used
+cur={tuple(str(x) for x in m) for m in minterms}
+primes=set()
+while cur:
+    nxt,p=combine(cur); primes|=p; cur=nxt
+# Exact cover via simple greedy + check
+def covers(p,m): return all(pc=='-' or pc==str(mc) for pc,mc in zip(p,m))
+names=['x0','x1','x2','x3','x6','x7','x8','x11']
+def term_str(p):
+    lits=[]
+    for pc,n in zip(p,names):
+        if pc=='1': lits.append(n)
+        elif pc=='0': lits.append('not '+n)
+    return '('+' and '.join(lits)+')' if lits else '1'
+uncovered=set(minterms); chosen=[]
+while uncovered:
+    best=max(primes,key=lambda p:sum(1 for m in uncovered if covers(p,m)))
+    chosen.append(best); uncovered={m for m in uncovered if not covers(best,m)}
+expr=' or '.join(term_str(p) for p in chosen)
+print(expr)
+# verify
+ok=all( (any(covers(p,tuple(str(x) for x in b)) for p in chosen))==bool(R[b]) for b in R)
+print("verified over 8 vars:", ok, "terms:", len(chosen))
+EOF
+python3 -I /tmp/nets_eval/minimize.py
+
+$ cat > /tmp/nets_eval/check.py <<'EOF'
+import pickle, itertools
+tt = pickle.load(open('/tmp/nets_eval/tt.pkl','rb'))
+bad=0
+for b,v in tt.items():
+    x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11=b
+    e = (not x3 and x7 and x8) or (x1 and x2 and x6) or (not x0 and not x2 and not x6) or (not x3 and x7 and x11)
+    if bool(e)!=bool(v): bad+=1
+print("mismatches over 4096:", bad)
+EOF
+python3 -I /tmp/nets_eval/check.py
+
+=== FINAL ===
+The network computes a function that depends only on x0, x1, x2, x3, x6, x7, x8 and x11. I evaluated the network on all 4096 inputs, minimized the resulting table over those eight variables, and the formula matches every input with zero mismatches.
+
+```json
+{"expr": "(not x3 and x7 and x8) or (x1 and x2 and x6) or (not x0 and not x2 and not x6) or (not x3 and x7 and x11)",
+  "confidence": 97,
+  "evaluated_network": true}
+```
+
+The confidence is 97 rather than 100 because the minimization was a greedy cover, so this is a verified equivalent but not proven to be the shortest form.

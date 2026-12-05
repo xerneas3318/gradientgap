@@ -1,0 +1,116 @@
+$ mkdir -p /tmp/s && cat > /tmp/s/a.py <<'EOF'
+import json,itertools,sys
+n=json.load(open(sys.argv[1]))
+def run(x):
+    h=x
+    for L in n['layers']:
+        z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(L['W'],L['b'])]
+        a=L['act']
+        h=[max(v,0) if a=='relu' else (1 if v>0 else 0) if a=='step' else v for v in z]
+    return int(h[0]>0.5)
+T=[]
+for i in range(1024):
+    x=[(i>>k)&1 for k in range(10)]
+    if run(x): T.append(x)
+print(len(T))
+for t in T[:40]: print(''.join(map(str,t)))
+print([ (L['act'],len(L['W'])) for L in n['layers']])
+EOF
+python3 -I /tmp/s/a.py net.json
+
+$ cat >> /tmp/s/a.py <<'EOF'
+S=set(tuple(t) for t in T)
+f=lambda x: tuple(x) in S
+for k in range(10):
+    print(k, sum(f(x)!=f(x[:k]+[1-x[k]]+x[k+1:]) for x in ([(i>>j)&1 for j in range(10)] for i in range(1024))))
+# try fit weighted threshold via LP-ish brute: check whether function depends on counts
+from collections import defaultdict
+EOF
+python3 -I /tmp/s/a.py net.json | tail -10
+
+$ cat >> /tmp/s/a.py <<'EOF'
+from sympy import symbols
+from sympy.logic import SOPform
+V=[0,1,2,3,4,5,6,8]
+xs=symbols('x0 x1 x2 x3 x4 x5 x6 x8')
+mins=[]
+for i in range(256):
+    x=[0]*10
+    for j,v in enumerate(V): x[v]=(i>>j)&1
+    if f(x): mins.append([x[v] for v in V])
+print(SOPform(xs,mins))
+EOF
+python3 -I /tmp/s/a.py net.json | tail -1
+
+$ cat > /tmp/s/b.py <<'EOF'
+exec(open('/tmp/s/a.py').read().split('from sympy')[0])
+V=[0,1,2,3,4,5,6,8]
+on=set()
+for i in range(256):
+    x=[0]*10
+    for j,v in enumerate(V): x[v]=(i>>j)&1
+    if f(x): on.add(tuple(x[v] for v in V))
+# prime implicants by brute force over all cubes (3^8)
+import itertools
+cubes=[]
+for c in itertools.product([0,1,None],repeat=8):
+    free=[i for i in range(8) if c[i] is None]
+    ok=True
+    for bits in itertools.product([0,1],repeat=len(free)):
+        p=list(c)
+        for i,b in zip(free,bits): p[i]=b
+        if tuple(p) not in on: ok=False;break
+    if ok: cubes.append(c)
+def sub(a,b): return all(bi is None or ai==bi for ai,bi in zip(a,b)) and a!=b
+primes=[c for c in cubes if not any(sub(c,d) for d in cubes)]
+# greedy cover
+def cov(c): return {m for m in on if all(ci is None or ci==mi for ci,mi in zip(c,m))}
+rem=set(on);sel=[]
+while rem:
+    b=max(primes,key=lambda c:len(cov(c)&rem));sel.append(b);rem-=cov(b)
+names=['x0','x1','x2','x3','x4','x5','x6','x8']
+terms=['('+' and '.join((n if v else 'not '+n) for n,v in zip(names,c) if v is not None)+')' for c in sel]
+e=' or '.join(terms);print(len(primes),e)
+# verify
+bad=0
+for i in range(1024):
+    d={f'x{k}':(i>>k)&1 for k in range(10)}
+    x=[(i>>k)&1 for k in range(10)]
+    bad+= bool(eval(e,{},d))!=f(x)
+print('bad',bad)
+EOF
+python3 -I /tmp/s/b.py net.json | tail -2
+
+$ cd /tmp/s && head -c 10000 a.py | python3 -c "import sys;s=sys.stdin.read();open('c.py','w').write(s.split('from sympy')[0]+open('b.py').read().split('\n',1)[1])" && python3 -I c.py "$OLDPWD/net.json" | tail -2
+
+$ cd /tmp/s && grep -n "f=" c.py | head
+
+$ cd /tmp/s && cat > d.py <<'EOF'
+import json,sys
+n=json.load(open(sys.argv[1]))
+def run(x):
+    h=x
+    for L in n['layers']:
+        z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(L['W'],L['b'])]
+        a=L['act']
+        h=[max(v,0) if a=='relu' else (1 if v>0 else 0) if a=='step' else v for v in z]
+    return int(h[0]>0.5)
+f=lambda x: run(x)==1
+EOF
+tail -n +2 b.py >> d.py && python3 -I d.py "$OLDPWD/net.json" | tail -2
+
+=== FINAL ===
+The network computes this function:
+
+**(x1 and x8 and not x0) or (x0 and x1 and x4) or (x0 and x5 and x6) or (x2 and x3 and x4)**
+
+I ran the network on all 1024 possible inputs and compared each result with this expression. They matched every time.
+
+How I got it:
+- The network has one hidden layer of 32 relu units and a single linear output. It outputs 1 for 424 of the 1024 inputs.
+- I flipped each input bit one at a time to see which bits ever change the output. x7 and x9 never do, so the function depends only on x0–x6 and x8.
+- On those 8 bits I listed every rule of the form "these bits fixed, the rest free" that always gives 1, kept the 6 that can't be widened, and chose 4 that together cover every input with output 1. I picked them by a simple greedy method, so a shorter equivalent formula might exist. That doesn't affect correctness.
+
+```json
+{"expr": "(not x0 and x1 and x8) or (x0 and x1 and x4) or (x0 and x5 and x6) or (x2 and x3 and x4)", "confidence": 99, "evaluated_network": true}
+```

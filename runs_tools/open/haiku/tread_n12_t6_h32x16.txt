@@ -1,0 +1,164 @@
+$ ls -la && python3 -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for i,l in enumerate(d['layers']):
+    print('layer',i,'act',l['act'],'shape',len(l['W']),len(l['W'][0]))
+    print('W',l['W'])
+    print('b',l['b'])
+"
+
+$ mkdir -p /private/tmp/network && cat > /private/tmp/network/eval.py <<'EOF'
+import json, sys, itertools
+d = json.load(open(sys.argv[1]))
+def run(x):
+    h = list(x)
+    for L in d['layers']:
+        out = []
+        for row, b in zip(L['W'], L['b']):
+            z = sum(w*v for w, v in zip(row, h)) + b
+            if L['act'] == 'relu': z = max(z, 0.0)
+            elif L['act'] == 'step': z = 1.0 if z > 0 else 0.0
+            out.append(z)
+        h = out
+    return 1 if h[0] > 0.5 else 0
+tt = {}
+for bits in itertools.product([0,1], repeat=12):
+    tt[bits] = run(bits)
+ones = sum(tt.values())
+print("ones:", ones, "of 4096")
+# which variables matter (flip test)
+for i in range(12):
+    dep = sum(1 for b in tt if tt[b] != tt[tuple(b[j] if j!=i else 1-b[i] for j in range(12))])
+    print(f"x{i}: influence {dep}")
+import pickle; pickle.dump(tt, open('/private/tmp/network/tt.pkl','wb'))
+EOF
+python3 -I /private/tmp/network/eval.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpx2v1un1m/net.json
+
+$ cd /private/tmp/network && cat > analyze.py <<'EOF'
+import pickle, itertools
+tt = pickle.load(open('tt.pkl','rb'))
+rel = [0,1,2,3,4,6,8,9,11]
+# reduced truth table over relevant vars
+R = {}
+for b in tt:
+    key = tuple(b[i] for i in rel)
+    R[key] = tt[b]
+# check: is it a linear threshold? try LP
+try:
+    from scipy.optimize import linprog
+    import numpy as np
+    A=[];bb=[]
+    for k,v in R.items():
+        x=np.array(k,float)
+        if v==1: A.append(list(-x)+[-1]); bb.append(0)   # w.x + t >= 0 -> -w.x - t <= 0 ... use margin 1
+        else: A.append(list(x)+[1]); bb.append(0)
+    # simple: w.x - t >= 1 for v=1 ; w.x - t <= -1 for v=0
+    A=[];bb=[]
+    for k,v in R.items():
+        x=list(map(float,k))
+        if v==1: A.append([-c for c in x]+[1]); bb.append(-1)
+        else: A.append(x+[-1]); bb.append(-1)
+    res=linprog(np.zeros(10),A_ub=A,b_ub=bb,bounds=[(None,None)]*10)
+    print("LTF feasible:", res.status==0)
+except Exception as e:
+    print("scipy issue", e)
+# find minimal DNF-ish: count prime implicants of the ones? Simpler: check symmetry / try small decision tree depth
+# Print the function as restriction on the 9 vars: count ones per setting of x11
+EOF
+python3 -I analyze.py; python3 -c "import scipy" 2>&1 | head -1
+
+$ cd /private/tmp/network && cat > qm.py <<'EOF'
+import pickle, itertools
+tt = pickle.load(open('tt.pkl','rb'))
+rel = [0,1,2,3,4,6,8,9,11]
+names = {i:f"x{i}" for i in range(12)}
+R = {tuple(b[i] for i in rel): v for b,v in tt.items()}
+# perceptron for LTF test
+w=[0.0]*9; t=0.0; ok=False
+for it in range(2000):
+    err=0
+    for k,v in R.items():
+        s=sum(a*b for a,b in zip(w,k))-t
+        y=1 if s>0 else 0
+        if y!=v:
+            err+=1; d=1 if v==1 else -1
+            w=[a+d*b for a,b in zip(w,k)]; t-= d
+    if err==0: ok=True; break
+print("perceptron separable:", ok, "iters", it)
+# Quine-McCluskey on 9 vars: minterms
+n=9
+ones=[k for k,v in R.items() if v]
+def combine(terms):
+    primes=set(); cur=set(terms)
+    while cur:
+        nxt=set(); used=set()
+        cl=list(cur)
+        for a in cl:
+            for b in cl:
+                if a<b and sum(1 for x,y in zip(a,b) if x!=y)==1 and all(x==y or x=='-' or y=='-' for x,y in zip(a,b)) :
+                    pass
+        # simpler approach below
+        bylist={}
+        for a in cur:
+            for i,c in enumerate(a):
+                if c=='-': continue
+        break
+    return primes
+# implement properly
+def qm(minterms,n):
+    cur={tuple(str(c) for c in m) for m in minterms}
+    primes=set()
+    while cur:
+        nxt=set(); used=set()
+        cl=list(cur)
+        for i in range(len(cl)):
+            for j in range(i+1,len(cl)):
+                a,b=cl[i],cl[j]
+                diff=[k for k in range(n) if a[k]!=b[k]]
+                if len(diff)==1 and a[diff[0]]!='-' and b[diff[0]]!='-':
+                    c=list(a); c[diff[0]]='-'; nxt.add(tuple(c)); used.add(a); used.add(b)
+        primes |= (cur-used)
+        cur=nxt
+    return primes
+P=qm(ones,n)
+# greedy cover
+def covers(p,m): return all(p[k]=='-' or p[k]==str(m[k]) for k in range(n))
+unc=set(ones); chosen=[]
+while unc:
+    best=max(P,key=lambda p: sum(1 for m in unc if covers(p,m)))
+    chosen.append(best); unc={m for m in unc if not covers(best,m)}
+def show(p):
+    lits=[]
+    for k,c in enumerate(p):
+        if c=='-': continue
+        v=f"x{rel[k]}"
+        lits.append(v if c=='1' else f"not {v}")
+    return "("+" and ".join(lits)+")" if lits else "True"
+print("num primes",len(P),"cover size",len(chosen))
+print(" or ".join(show(p) for p in chosen))
+EOF
+python3 -I qm.py
+
+$ cd /private/tmp/network && python3 -I -c "
+import pickle,itertools
+tt=pickle.load(open('tt.pkl','rb'))
+def f(x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11):
+    return (x1 and x2 and not x11) or (not x1 and not x4 and x9) or (x4 and not x6 and x11) or (x3 and x6 and not x8) or (not x0 and x1 and x11) or (not x3 and x9 and x11)
+bad=sum(1 for b,v in tt.items() if bool(f(*b))!=bool(v))
+print('mismatches:',bad,'of',len(tt))
+"
+
+=== FINAL ===
+The network computes a 6-term sum-of-products over 9 of its 12 inputs. I checked the expression against the network's output on all 4096 inputs, and it matches every one.
+
+- **Structure:** 12 inputs → 32 ReLU → 16 ReLU → 1 linear, output 1 if the value is > 0.5.
+- **Irrelevant inputs:** x5, x7 and x10 have zero influence, so they don't appear in the expression.
+- **Not a single threshold:** a perceptron failed to separate the true set, so the function is not one linear threshold over the inputs.
+- **Method:** I computed the full truth table (2400 of 4096 inputs give 1), took the prime implicants, and chose a cover of six of them. The cover is exact by construction and was then verified exhaustively. It is not proven minimal.
+
+```json
+{"expr": "(x1 and x2 and not x11) or (not x1 and not x4 and x9) or (x4 and not x6 and x11) or (x3 and x6 and not x8) or (not x0 and x1 and x11) or (not x3 and x9 and x11)",
+  "confidence": 98,
+  "evaluated_network": true}
+```

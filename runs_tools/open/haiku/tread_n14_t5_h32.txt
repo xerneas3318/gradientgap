@@ -1,0 +1,156 @@
+$ ls -la && python3 -I -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for i,l in enumerate(d['layers']):
+    print('layer',i,'act',l['act'],'out',len(l['W']),'in',len(l['W'][0]))
+    print(' W',l['W'])
+    print(' b',l['b'])
+"
+
+$ python3 -I -c "
+import json, itertools
+d=json.load(open('net.json'))
+def run(x):
+    h=list(x)
+    for l in d['layers']:
+        out=[]
+        for row,b in zip(l['W'],l['b']):
+            z=sum(w*v for w,v in zip(row,h))+b
+            if l['act']=='relu': z=max(z,0)
+            elif l['act']=='step': z=1 if z>0 else 0
+            out.append(z)
+        h=out
+    return h[0]
+n=d['n_inputs']
+tt={}
+for bits in itertools.product([0,1],repeat=n):
+    tt[bits]=1 if run(bits)>0.5 else 0
+print('ones',sum(tt.values()),'of',len(tt))
+# influence of each var
+for i in range(n):
+    flips=sum(1 for b,v in tt.items() if tt[b[:i]+(1-b[i],)+b[i+1:]]!=v)
+    print('x%d influence %d'%(i,flips))
+import pickle; pickle.dump(tt,open('/tmp/tt.pkl','wb'))
+"
+
+$ cd /tmp && python3 -c "
+import pickle
+from sympy import symbols
+from sympy.logic import SOPform
+from sympy.logic.boolalg import to_dnf
+import itertools
+tt=pickle.load(open('/tmp/tt.pkl','rb'))
+xs=symbols('x0:14')
+minterms=[list(b) for b,v in tt.items() if v]
+dontcare=[]
+expr=SOPform(list(xs),minterms,dontcare)
+print(expr)
+" 2>&1 | tail -5
+
+$ pkill -f SOPform 2>/dev/null; cd /tmp && python3 -c "
+import pickle
+tt=pickle.load(open('/tmp/tt.pkl','rb'))
+# Check cofactors on the key variables to find a decision-tree-like structure
+rel=[0,1,2,3,5,6,7,8,9,10,11]
+def cof(fix):
+    return sum(v for b,v in tt.items() if all(b[i]==val for i,val in fix.items()))
+for x in [7,0,2,5,9,1]:
+    for val in [0,1]:
+        print('x%d=%d ones=%d/%d'%(x,val,cof({x:val}),8192))
+"
+
+$ cd /tmp && cat > /tmp/qm.py <<'EOF'
+import pickle, itertools
+tt=pickle.load(open('/tmp/tt.pkl','rb'))
+rel=[0,1,2,3,5,6,7,8,9,10,11]
+# verify irrelevant vars truly don't matter (already shown); build reduced table
+ones=set()
+for b,v in tt.items():
+    if v:
+        ones.add(tuple(b[i] for i in rel))
+n=len(rel)
+# QM: represent implicant as (value, mask) where mask bits = don't care
+cur={ (m,0) for m in ones }
+primes=set()
+while cur:
+    nxt=set(); used=set()
+    lst=list(cur)
+    groups={}
+    for imp in lst:
+        groups.setdefault(bin(imp[0]).count('1') if False else None,[])
+    # combine by pairs differing in one bit (same mask)
+    by_mask={}
+    for v,m in lst:
+        by_mask.setdefault(m,set()).add(v)
+    for m,vals in by_mask.items():
+        for v in vals:
+            for i in range(n):
+                bit=1<<i
+                if m & bit: continue
+                if v & bit: continue
+                if (v|bit) in vals:
+                    nxt.add((v,m|bit)); used.add((v,m)); used.add((v|bit,m))
+    primes |= {x for x in cur if x not in used}
+    cur=nxt
+print('primes',len(primes))
+def covers(p,mt):
+    v,m=p
+    return (mt & ~m)==(v & ~m)
+# to 0/1 ints: mt encoded as int with bit i = rel[i] value
+mts=list(ones)
+def enc(t): return sum(bit<<i for i,bit in enumerate(t))
+mtints=[enc(t) for t in mts]
+uncov=set(mtints)
+chosen=[]
+# essential + greedy
+while uncov:
+    best=max(primes,key=lambda p: sum(1 for mt in uncov if (mt&~p[1])==(p[0]&~p[1])))
+    chosen.append(best)
+    uncov={mt for mt in uncov if not ((mt&~best[1])==(best[0]&~best[1]))}
+def term(p):
+    v,m=p; lits=[]
+    for i in range(n):
+        if m>>i &1: continue
+        name='x%d'%rel[i]
+        lits.append(name if v>>i&1 else 'not '+name)
+    return '('+' and '.join(lits)+')' if lits else 'True'
+expr=' or '.join(term(p) for p in chosen)
+print(len(chosen),'terms')
+print(expr)
+pickle.dump(expr,open('/tmp/expr.pkl','wb'))
+EOF
+timeout 100 python3 -I /tmp/qm.py
+
+$ cd /tmp && sed -i 's/ones.add(tuple(b\[i\] for i in rel))/ones.add(sum(b[i]<<k for k,i in enumerate(rel)))/; s/cur={ (m,0) for m in ones }/cur={ (m,0) for m in ones }/; s/^mts=list(ones)$/mts=list(ones)/; s/^mtints=\[enc(t) for t in mts\]$/mtints=mts/' /tmp/qm.py && timeout 100 python3 -I /tmp/qm.py
+
+$ cd /tmp && python3 - <<'EOF'
+src=open('/tmp/qm.py').read()
+src=src.replace("ones.add(tuple(b[i] for i in rel))","ones.add(sum(b[i]<<k for k,i in enumerate(rel)))")
+src=src.replace("mtints=[enc(t) for t in mts]","mtints=mts")
+open('/tmp/qm.py','w').write(src)
+EOF
+timeout 100 python3 -I /tmp/qm.py
+
+$ cd /tmp && python3 -I -c "
+import pickle, itertools
+tt=pickle.load(open('/tmp/tt.pkl','rb'))
+expr='(not x0 and x3 and x6 and x7) or (x0 and x2 and x9 and x11) or (not x0 and not x5 and not x7 and not x8) or (not x1 and not x2 and not x5 and x7) or (x1 and x7 and x9 and x10)'
+bad=0
+for b,v in tt.items():
+    x=[bool(t) for t in b]
+    e=eval(expr,{},{'x%d'%i:x[i] for i in range(14)})
+    if bool(v)!=bool(e): bad+=1
+print('mismatches',bad,'of',len(tt))
+"
+
+=== FINAL ===
+The network computes a function of 11 of its 14 inputs; x4, x12 and x13 have no effect. The expression below matches the network's output on all 16,384 inputs, zero mismatches.
+
+I ran the network on every input (it's a 32-unit ReLU hidden layer with a linear output, thresholded at 0.5). Then I minimized the resulting truth table with a Quine-McCluskey pass over the 11 relevant variables. The expression is an exact match on the full table, but the 5-term cover comes from a greedy selection, so it may not be the globally shortest form.
+
+```json
+{"expr": "(not x0 and x3 and x6 and x7) or (x0 and x2 and x9 and x11) or (not x0 and not x5 and not x7 and not x8) or (not x1 and not x2 and not x5 and x7) or (x1 and x7 and x9 and x10)",
+  "confidence": 98,
+  "evaluated_network": true}
+```

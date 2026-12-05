@@ -1,0 +1,160 @@
+$ ls -la && python3 -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for i,l in enumerate(d['layers']):
+    print(i,l['act'],len(l['W']),len(l['W'][0]))
+"
+
+$ mkdir -p /tmp/nettest && cat > /tmp/nettest/eval.py <<'EOF'
+import json, sys
+import numpy as np
+d = json.load(open(sys.argv[1]))
+n = d['n_inputs']
+N = 1 << n
+X = np.array([[(i >> k) & 1 for k in range(n)] for i in range(N)], dtype=np.float64).T  # x_k bit k
+h = X
+for L in d['layers']:
+    W = np.array(L['W'], dtype=np.float64); b = np.array(L['b'], dtype=np.float64)
+    z = W @ h + b[:, None]
+    if L['act'] == 'relu': h = np.maximum(z, 0)
+    elif L['act'] == 'step': h = (z > 0).astype(np.float64)
+    else: h = z
+out = (h[0] > 0.5).astype(int)
+np.save('/tmp/nettest/tt.npy', out)
+print('ones:', out.sum(), 'of', N)
+# margin check
+print('min |out-0.5| :', np.min(np.abs(h[0]-0.5)))
+EOF
+python3 /tmp/nettest/eval.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp7ptv7poy/net.json
+
+$ cd /tmp/nettest && cat > exact.py <<'EOF'
+import json, sys
+from fractions import Fraction as F
+d = json.load(open(sys.argv[1]))
+n = d['n_inputs']
+allv = []
+for L in d['layers']:
+    for r in L['W']: allv += r
+    allv += L['b']
+print('max abs param:', max(abs(F(v)) for v in allv))
+print('all integers:', all(float(v).is_integer() for v in allv))
+print('nonint sample:', [v for v in allv if not float(v).is_integer()][:5])
+EOF
+python3 -I exact.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp7ptv7poy/net.json
+
+$ cd /tmp/nettest && cat > pure.py <<'EOF'
+import json, sys
+import numpy as np
+d = json.load(open(sys.argv[1]))
+n = d['n_inputs']; N = 1 << n
+Ls = d['layers']
+out = []
+for i in range(N):
+    h = [(i >> k) & 1 for k in range(n)]
+    for L in Ls:
+        z = [sum(w*x for w, x in zip(row, h)) + b for row, b in zip(L['W'], L['b'])]
+        if L['act'] == 'relu': h = [max(v, 0.0) for v in z]
+        elif L['act'] == 'step': h = [1.0 if v > 0 else 0.0 for v in z]
+        else: h = z
+    out.append(1 if h[0] > 0.5 else 0)
+out = np.array(out)
+np.save('tt_pure.npy', out)
+old = np.load('tt.npy')
+print('ones', out.sum(), 'agree with numpy:', (out == old).all())
+EOF
+python3 -I pure.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp7ptv7poy/net.json
+
+$ cd /tmp/nettest && python3 pure.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp7ptv7poy/net.json
+
+$ cd /tmp/nettest && python3 -c "
+import numpy as np
+t=np.load('tt_pure.npy'); n=14; N=1<<n
+idx=np.arange(N)
+for k in range(n):
+    flip=t[idx ^ (1<<k)]
+    print('x%d influence %d'%(k, (flip!=t).sum()))
+"
+
+$ cd /tmp/nettest && python3 -c "
+import numpy as np
+t=np.load('tt_pure.npy'); n=14; N=1<<n
+idx=np.arange(N)
+rel=[0,2,4,5,6,7,8,10,11,12,13]
+up=[];dn=[]
+for k in rel:
+    m=((idx>>k)&1)==0
+    a=t[idx[m]]; b=t[idx[m]|(1<<k)]
+    up.append(int(((b<a)).sum())); dn.append(int(((b>a)).sum()))
+for k,u,d in zip(rel,up,dn): print('x%d  violations_if_monotone_up=%d  down=%d'%(k,d,u))
+"
+
+$ cd /tmp/nettest && cat > qm.py <<'EOF'
+import numpy as np, itertools
+t=np.load('tt_pure.npy'); n=14; N=1<<n
+rel=[0,2,4,5,6,7,8,10,11,12,13]
+m=len(rel)
+# minterms over relevant vars: fix irrelevant at 0
+mins=[]
+for j in range(1<<m):
+    full=0
+    for p,k in enumerate(rel):
+        if (j>>p)&1: full|=1<<k
+    if t[full]: mins.append(j)
+print('minterms', len(mins))
+# QM
+terms={(j,0) for j in mins}  # (value, mask of dont-care bits)
+primes=set()
+while terms:
+    nxt=set(); used=set()
+    tl=list(terms)
+    for a in tl:
+        for b in tl:
+            if a[1]==b[1]:
+                d=a[0]^b[0]
+                if d and (d&(d-1))==0 and (a[0]&d)==0 and True:
+                    nxt.add((a[0]&~d, a[1]|d)); used.add(a); used.add(b)
+    primes |= (terms-used)
+    terms=nxt
+print('primes', len(primes))
+def covers(p,j): return (j & ~p[1]) == (p[0] & ~p[1])
+# greedy set cover
+unc=set(mins); chosen=[]
+while unc:
+    best=max(primes, key=lambda p: (sum(covers(p,j) for j in unc), -bin(p[1]).count('1')))
+    chosen.append(best); unc={j for j in unc if not covers(best,j)}
+names=['x%d'%k for k in rel]
+def term(p):
+    lits=[]
+    for i in range(m):
+        if (p[1]>>i)&1: continue
+        lits.append(names[i] if (p[0]>>i)&1 else 'not '+names[i])
+    return '('+' and '.join(lits)+')' if lits else 'True'
+expr=' or '.join(term(p) for p in chosen)
+print(expr)
+# verify on full truth table
+ok=True
+for i in range(1<<n):
+    x=[(i>>k)&1 for k in range(n)]
+    v=eval(expr.replace('not ','not ').translate(str.maketrans({})), {}, {f'x{k}':x[k] for k in range(n)})
+    if bool(v)!=bool(t[i]): ok=False; break
+print('verified', ok, 'terms', len(chosen))
+EOF
+python3 qm.py
+
+=== FINAL ===
+The network computes a Boolean function that is exactly equivalent to the 5-term expression below, which I checked against all 16,384 inputs.
+
+**How I got there**
+
+- **Structure:** 14 inputs → 32 ReLU units → 1 linear output. Output is 1 when the value is above 0.5.
+- **Evaluation:** I ran the network on every input with two independent implementations (numpy and pure Python). They agreed exactly. The output is 1 for 4,800 of 16,384 inputs. The output margin from 0.5 is at least 1.94, so the threshold is not borderline.
+- **Relevant inputs:** x1, x3 and x9 have zero influence. The function depends on the other 11 inputs.
+- **Minimization:** I ran Quine–McCluskey over the 11 relevant variables and found a 5-term sum-of-products cover. I then checked it against the full 14-variable truth table, and it matches every input.
+- **Not verified:** I did not prove the 5-term form is the minimum-size cover. It is exact, though, so that doesn't affect equivalence.
+
+```json
+{"expr": "(x4 and not x5 and x11 and x12) or (not x2 and x8 and not x11 and x13) or (x2 and x4 and x5 and x8) or (x0 and x6 and x7 and not x13) or (not x7 and x8 and x10 and not x13)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

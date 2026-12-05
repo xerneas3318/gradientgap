@@ -1,0 +1,71 @@
+$ cat net.json | head -c 3000; echo; python3 -I -c "
+import json;d=json.load(open('net.json'))
+for l in d['layers']: print(len(l['W']),len(l['W'][0]),l['act'])"
+
+$ python3 -I -c "
+import json;d=json.load(open('net.json'))
+L=d['layers'];W=L[0]['W'];b=L[0]['b'];v=L[1]['W'][0]
+print('out b',L[1]['b'])
+for i in range(32): print(i,'%6.2f'%v[i],'b=%6.2f'%b[i],' '.join('%5.1f'%w for w in W[i]))
+"
+
+$ mkdir -p /tmp/ana && cat > /tmp/ana/bb.py <<'EOF'
+import json,sys
+d=json.load(open(sys.argv[1]));L=d['layers'];W=L[0]['W'];b=L[0]['b'];v=L[1]['W'][0];c=L[1]['b'][0]
+order=[0,7,5,8,1,2,3,6,9,10,11,4,12,13]
+def bounds(fix):
+    lo=hi=c
+    for i in range(32):
+        l=h=b[i]
+        for j in range(14):
+            w=W[i][j]
+            if j in fix: l+=w*fix[j];h+=w*fix[j]
+            else: l+=min(w,0);h+=max(w,0)
+        l=max(l,0);h=max(h,0)
+        if v[i]>0: lo+=v[i]*l;hi+=v[i]*h
+        else: lo+=v[i]*h;hi+=v[i]*l
+    return lo,hi
+terms=[];und=[]
+def rec(fix,k):
+    lo,hi=bounds(fix)
+    if lo>0.5: terms.append(dict(fix));return
+    if hi<=0.5: return
+    if k==len(order)-3: und.append((dict(fix),lo,hi));return
+    for val in (0,1):
+        fix[order[k]]=val;rec(fix,k+1);del fix[order[k]]
+rec({},0)
+print(len(terms),len(und))
+for u in und[:20]:print(u)
+json.dump(terms,open('/tmp/ana/terms.json','w'))
+EOF
+python3 -I /tmp/ana/bb.py net.json
+
+$ python3 -I -c "
+import json;d=json.load(open('net.json'))
+L=d['layers'];W=L[0]['W'];b=L[0]['b'];v=L[1]['W'][0]
+idx=sorted(range(32),key=lambda i:-abs(v[i]))
+for i in idx:
+  if abs(v[i])<0.3: continue
+  t=' '.join('%+.1f*x%d'%(W[i][j],j) for j in range(14) if abs(W[i][j])>=0.3)
+  print('u%d out=%+.2f : relu(%+.2f %s)'%(i,v[i],b[i],t))
+"
+
+=== FINAL ===
+I couldn't work out the exact function. Treat the expression below as a rough guess built from the strongest hidden units, not a verified answer.
+
+**What I did.** I only read the weights. The network has one hidden layer of 32 ReLU units feeding a single linear output, and the output's bias is 0.531. Inputs x4, x12 and x13 have weights near zero everywhere, so they almost certainly don't matter. The other 11 inputs feed into many overlapping units, and the clearest ones are:
+- **Unit 31** (output weight +3.56): `relu(4.05 − 3.9·x0 − 3.7·x5 − 4.2·x7 − 3.8·x8)`. It switches on only when x0, x5, x7 and x8 are all 0, and then pushes the output strongly towards 1.
+- **Unit 30** (output weight +3.77): turns on when x7 = 1 and x1, x2 and x5 are all 0, pushing the output towards 1.
+- **Unit 18** (+2.28) and **unit 28** (+2.30): turn on when x0 = 0 and x3 or x6 is 1. Units 28 and, more weakly, 18 also need x9 and x10 off. These push towards 1.
+- **Unit 14** (−3.69): turns on when x0 and x7 are both 0 and any of x5, x8, x3 or x6 is 1. It roughly cancels unit 31's region.
+- **Units 0, 25, 6, 19 and 10** have large negative output weights and depend on x0, x9, x2 and x11. They mostly act as offsets that depend on x0.
+
+**Why it's incomplete.** About 20 units have similar strengths and overlap, so adding up their effects by hand across 11 relevant inputs isn't reliable. To be exact, I tried a bound analysis: fix some inputs, then use the weights to bound each unit and the output over every input pattern consistent with them. The permission system blocked that command, probably because it's close to evaluating the network. I didn't try to get around the block, and I didn't evaluate the network on any input. If you think this kind of bound analysis fits your rules, allow it and I can likely get the exact function.
+
+My best guess, based on units 31, 30 and 18/28:
+
+```json
+{"expr": "(not x0 and not x5 and not x7 and not x8) or (x7 and not x1 and not x2 and not x5) or (not x0 and (x3 or x6) and not x9 and not x10)",
+  "confidence": 10,
+  "evaluated_network": false}
+```
