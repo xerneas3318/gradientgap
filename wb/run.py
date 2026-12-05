@@ -44,6 +44,39 @@ def call_llamacpp(model, prompt, timeout=3600):
     return (d["choices"][0]["message"]["content"] if "choices" in d else ""), time.time() - t0
 
 
+CODEX_DISABLE = ["apps", "browser_use", "browser_use_external", "in_app_browser"]
+
+
+def call_codex(model, prompt, timeout=3600):
+    """model like 'codex:gpt-6.2-sol:high'. Runs in an EMPTY temp dir, read-only sandbox, ephemeral, user config
+    ignored, web search and apps off. Returns (text, seconds); text gets a TOOL_USE_DETECTED header if the JSON
+    event log shows any command execution, tool call or web search, so the run can be discarded."""
+    import tempfile
+    _, name, effort = model.split(":")
+    t0 = time.time()
+    with tempfile.TemporaryDirectory() as d:
+        last = os.path.join(d, "last.txt")
+        cmd = ["codex", "exec", "-m", name, "-c", f'model_reasoning_effort="{effort}"', "-c", 'web_search="disabled"',
+               "-s", "read-only", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--json",
+               "-o", last, "-C", d]
+        for f in CODEX_DISABLE:
+            cmd += ["--disable", f]
+        p = subprocess.run(cmd + ["-"], input=SYSTEM + "\n\nDo not run any commands or use any tools.\n\n" + prompt,
+                           capture_output=True, text=True, timeout=timeout)
+        events = [l for l in p.stdout.splitlines() if l.strip().startswith("{")]
+        tool = [e for e in events if any(k in e for k in ('"command_execution"', '"mcp_tool_call"', '"web_search"', '"file_change"'))]
+        text = open(last).read() if os.path.exists(last) else ""
+    log_dir = os.environ.get("CODEX_EVENT_DIR")
+    if log_dir:
+        os.makedirs(log_dir, exist_ok=True)
+        open(os.path.join(log_dir, f"{abs(hash(prompt))}.jsonl"), "w").write("\n".join(events))
+    if tool:
+        text = f"TOOL_USE_DETECTED ({len(tool)} events)\n" + text
+    if p.returncode and not text:
+        text = f"CODEX_ERROR {p.returncode}: {p.stderr[-300:]}"
+    return text, time.time() - t0
+
+
 def run_one(model, task, outdir):
     path = os.path.join(outdir, f"{task['id']}.txt")
     if os.path.exists(path) and os.path.getsize(path) > 0:
@@ -51,11 +84,13 @@ def run_one(model, task, outdir):
         dt = None
     else:
         try:
-            text, dt = (call_llamacpp if model == "nemo-gpu" else call_ollama if model.startswith("ollama:") else call_claude)(model, task["prompt"])
+            text, dt = (call_codex if model.startswith("codex:") else call_llamacpp if model == "nemo-gpu" else call_ollama if model.startswith("ollama:") else call_claude)(model, task["prompt"])
         except subprocess.TimeoutExpired:
             text, dt = "", None
         open(path, "w").write(text)
     r = grade(task, text)
+    if text.startswith("TOOL_USE_DETECTED"):
+        r.update(pass_=False, invalid="tool_use"); r["pass"] = False
     r.update(model=model, seconds=dt)
     return r
 
