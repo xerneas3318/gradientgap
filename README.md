@@ -32,6 +32,7 @@ GradientGap is a no-tool evaluation of whether large language models can recover
   - [Matched pairs and controls](#matched-pairs-and-controls)
   - [Accuracy against simple baselines](#accuracy-against-simple-baselines)
   - [What reading the weights is worth](#what-reading-the-weights-is-worth)
+  - [Tools mode: Python without forward passes](#tools-mode-python-without-forward-passes)
   - [Ability with error bars](#ability-with-error-bars)
   - [Saturated tiers](#saturated-tiers)
   - [NearInit: editing given weights](#nearinit-editing-given-weights)
@@ -159,6 +160,28 @@ The baselines ignore the weights: always giving the majority answer (63 percent)
 
 With tools, any network can be read by running it on every input, so this evaluation asks a different question: how much information a model extracts from the weights themselves. For each trained network, a decision tree is fit to k random labeled input/output pairs, and k is increased until it matches the model's accuracy. The median is about 40 examples for Haiku, 33 for Sonnet, 220 for Opus and over 900 for Fable (capped at 1,024).
 
+### Tools mode: Python without forward passes
+
+The same 14 trained networks were also given to models running as agents with a shell and Python, in a directory containing only the weights (`wb/tools_run.py`). In the `noforward` condition the agent may analyze the weights with code (sorting, thresholds, interval bounds, linear algebra) but may not evaluate the network on any input; it must also report whether it did. In the `open` condition anything is allowed.
+
+| condition | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 |
+|---|---:|---:|---:|
+| No tools, exact pass | 1/14 | 0/14 | 3/14 |
+| Python, no forward passes, exact pass | 0/14 | 0/14 | 0/14 |
+| Python, no forward passes, mean accuracy | 60% | 59% | 77% |
+| Python, anything allowed, exact pass | 14/14 | not run | 14/14 |
+
+Analysis tools do not help: no model reads a trained network exactly without running it, and Opus does worse than without tools. With unrestricted tools, every run passes by enumerating all inputs, which is why the main evaluation is tool-free.
+
+```mermaid
+flowchart LR
+    W["Trained network<br/>weights only"] --> A["No tools<br/>1 / 0 / 3 of 14"]
+    W --> B["Python, no forward passes<br/>0 / 0 / 0 of 14"]
+    W --> C["Python, anything allowed<br/>14 of 14 by enumerating inputs"]
+```
+
+Rule compliance was checked against the commands each agent ran. Every flagged run and every disagreement with the agent's self-report was reviewed by hand (`runs_tools/handcheck.json`). Haiku and Sonnet never evaluated the network. Opus evaluated it in 3 of 14 runs, each time by tracing one input by hand, and disclosed all 3 in its report; no run misreported. In one run the Claude Code permission system blocked a forward-pass script. Fable could not be run in this mode because of an account usage limit. Full tables: [`results/tools_summary.md`](results/tools_summary.md).
+
 ### Ability with error bars
 
 A one-parameter item response (Rasch) model fit to the 112 trained-network attempts gives abilities of 0.80 ± 0.42 for Fable, -1.30 ± 0.50 for Opus, -2.75 ± 0.76 for Haiku and -3.48 ± 0.97 for Sonnet. Fable is separated from the other three; Haiku and Sonnet are not separated from each other.
@@ -228,6 +251,7 @@ Haiku and Sonnet usually signal when they cannot read a network; Sonnet often an
 | `wb/nearinit.py` | NearInit tasks, minimum-edit solver and grader |
 | `wb/sparsity.py` | L1 and pruning variants for the dose-response |
 | `wb/analysis.py` | no-model analyses: sample efficiency, clause precision and recall, Rasch ability, margins |
+| `wb/tools_run.py`, `wb/tools_report.py` | tools mode runner (shell and Python agents) and summary |
 | `wb/grade.py` | exact grader |
 | `wb/run.py` | model runner (no tools, parallel workers) |
 | `wb/selftest.py` | grader verification: reference passes, wrong answer fails |
@@ -258,7 +282,8 @@ Task files are committed and can be regenerated with `wb.tasks`, `wb.trained2`, 
 - **Unit-per-clause controls.** Every hand-built network, including both twins, keeps one first-layer unit per clause. A decoder that drops never-firing units and then reads clause weights still recovers the twins. The supported claim is that unit-per-clause circuits are read even when padded to trained size and that trained networks are not. Whether models can read a hand-built network whose computation is genuinely distributed remains open.
 - **Sampling.** One or two samples per task. The gap between hand-built and trained networks is far outside sampling noise; the ordering between the stronger models is not.
 - **Prompt.** The system prompt states that the model has no tools and cannot run code. Some fast, low-confidence failures by the smaller models may reflect reluctance to attempt the task rather than inability.
-- **Models.** Claude models only. A tool-using variant (shell and Python, no forward passes) is in progress.
+- **Models.** The main tables cover Claude models. Fable is missing from tools mode because of an account usage limit. Open-weight model results are in `runs_open/`.
+- **Tools-mode review.** Runs where the heuristic and the agent's own report both said no forward pass were not reviewed by hand.
 - **Scope.** Boolean functions and small networks. Reading trained attention heads and larger networks is future work.
 
 ## Acknowledgements
