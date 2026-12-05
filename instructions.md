@@ -1,10 +1,11 @@
 # Contributor Policy
 
-The ONLY contributor to this repository is **xerneas3318**.
+Human contributors are welcome. AI agents are not contributors.
 
-- All commits must be authored by `xerneas3318` (`184197860+xerneas3318@users.noreply.github.com`).
-- There must be **no other contributors**, ever.
-- Do **not** add `Co-Authored-By:` trailers (no Claude, no bots, no one else).
+- Commits must be authored by a human under their own name and email.
+- Claude or any other AI agent or bot must **never** be listed as an author, committer, co-author or contributor.
+- Do **not** add `Co-Authored-By:` trailers or "Generated with" lines that credit an AI agent or bot.
+- Changes go on a branch with a pull request; do not push directly to `main`.
 
 ## Style Rules
 
