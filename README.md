@@ -5,19 +5,19 @@
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-blue?style=flat-square&logo=python)](https://www.python.org/)
 [![NumPy](https://img.shields.io/badge/NumPy-only-013243?style=flat-square&logo=numpy)](https://numpy.org/)
 [![Grader: exact](https://img.shields.io/badge/Grader-exact%20enumeration%2C%20no%20LLM%20judge-2E7D32?style=flat-square)](#grading)
-[![Selftest](https://img.shields.io/badge/Selftest-141%2F141-2E7D32?style=flat-square)](#reproduction)
+[![Selftest](https://img.shields.io/badge/Selftest-227%20tasks%2C%200%20problems-2E7D32?style=flat-square)](#grading)
 [![Frontier AI Evals Hackathon 2026](https://img.shields.io/badge/Frontier%20AI%20Evals%20Hackathon-Cornell%202026-b31b1b?style=flat-square)](https://frontieraievals.com/)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/gap-dark.png">
-  <img src="docs/figures/gap-light.png" width="680" alt="Exact passes on 14 matched pairs: every model passes 14 of 14 hand-built networks; on trained networks Haiku passes 1, Sonnet 0, Opus 3 and Fable 6">
+  <img src="docs/figures/gap-light.png" width="700" alt="Exact passes on 14 functions. Hand-built networks, including twins padded to the trained network's size, are read almost perfectly by every model. Gradient-trained networks for the same functions: Haiku 1, Sonnet 0, Opus 3, Fable 6 of 14.">
 </picture>
 
-**Frontier models can program in weight space, until gradient descent writes the weights.**
+**Models can read a neural network a person built, but not one that training built, even when both compute the identical function and are the same size.**
 
 </div>
 
-GradientGap is a no-tool evaluation of whether large language models can recover the function computed by a small neural network from its weights alone. Models read hand-built networks without error. Given a gradient-trained network that computes the same boolean function, their accuracy falls toward that of a constant answer. Every response is graded exactly by enumerating all inputs; no model is used as a judge.
+GradientGap is a no-tool evaluation of whether large language models can recover the function computed by a small neural network from its weights alone. Every response is graded exactly by enumerating all inputs; no model is used as a judge.
 
 ## Contents
 - [Abstract](#abstract)
@@ -25,16 +25,19 @@ GradientGap is a no-tool evaluation of whether large language models can recover
 - [Method](#method)
   - [Evaluation pipeline](#evaluation-pipeline)
   - [Task tiers](#task-tiers)
-  - [Matched pairs](#matched-pairs)
+  - [Matched pairs and control twins](#matched-pairs-and-control-twins)
   - [Grading](#grading)
   - [Tool isolation](#tool-isolation)
 - [Results](#results)
-  - [Matched pairs](#matched-pair-results)
+  - [Matched pairs and controls](#matched-pairs-and-controls)
+  - [Accuracy against simple baselines](#accuracy-against-simple-baselines)
+  - [What reading the weights is worth](#what-reading-the-weights-is-worth)
+  - [Ability with error bars](#ability-with-error-bars)
   - [Saturated tiers](#saturated-tiers)
+  - [NearInit: editing given weights](#nearinit-editing-given-weights)
   - [Sparsity dose-response](#sparsity-dose-response)
   - [Breaking point](#breaking-point)
   - [Calibration](#calibration)
-  - [Discrimination](#discrimination)
 - [Repository layout](#repository-layout)
 - [Reproduction](#reproduction)
 - [Limitations](#limitations)
@@ -43,11 +46,11 @@ GradientGap is a no-tool evaluation of whether large language models can recover
 
 ## Abstract
 
-GradientGap measures whether language models, without tools, can recover the function computed by a small neural network from its weights. Frontier models design and read textbook constructions (XOR, parity, adders, prime detectors, provably impossible specifications, single attention heads and a two-layer induction head) with no failures across 66 tasks and four models. Existing weight-space evaluations such as WeightBench (arXiv 2611.18553) permit tools and mix hand-built with learned weights, and therefore do not distinguish the two regimes.
+GradientGap measures whether language models, without tools, can recover the function computed by a small neural network from its weights. Frontier models design and read textbook constructions (XOR, parity, adders, prime detectors, provably impossible specifications, single attention heads and a two-layer induction head) with no failures across 66 tasks and four models.
 
-GradientGap distinguishes them with matched pairs: 14 boolean functions of 10 to 14 inputs, each presented once as an obfuscated hand-built network and once as a gradient-trained ReLU MLP (385 to 961 parameters) with an identical truth table. All four models pass 14 of 14 hand-built networks. On the trained networks they pass 1, 0, 3 and 6 of 14, and the two smaller models perform near the 63 percent accuracy of a constant answer. Training the same functions with an L1 penalty, which concentrates the computation in a few large weights and live units, restores readability (2 of 16 dense versus 12 of 16 after L1 and pruning). The stronger models remain confident when wrong, with mean self-reported confidence of 57 to 64 on failed trained reads, even though every model identifies which of two networks was trained in 14 of 14 cases.
+The evaluation isolates learned weights with matched pairs: 14 boolean functions of 10 to 14 inputs, each presented as a hand-built network and as a gradient-trained ReLU MLP (385 to 961 parameters) with an identical truth table. All four models pass 14 of 14 hand-built networks and 1, 0, 3 and 6 of 14 trained ones. Two control twins rule out the obvious confounds: hand-built networks padded to the trained network's exact size, depth, activation and prompt length are still read (50 of 56 passes), as are hand-built networks with a second mixing layer (53 of 56), against 10 of 56 for trained networks.
 
-These results bear on automated interpretability. If models succeed only on localized, construction-like circuits, evaluations built from planted circuits overstate their ability to read learned representations.
+The smaller models' accuracy on trained networks (65 to 67 percent) falls below a two-input rule (73 percent) that ignores the weights entirely. Measured in labeled examples, a decision tree needs a median of about 40 random input/output pairs to match Haiku's reading of the weights and over 900 to match Fable's. These results suggest that interpretability evaluations built from planted, unit-per-clause circuits may overstate how well models read learned representations.
 
 ## Quick start
 
@@ -55,7 +58,7 @@ These results bear on automated interpretability. If models succeed only on loca
 git clone https://github.com/xerneas3318/gradientgap.git
 cd gradientgap
 python3 -m wb.selftest        # reference answers pass and wrong answers fail, for every task file
-python3 -m wb.report          # rebuilds results/summary.md from the graded runs
+python3 -m wb.report          # rebuilds results/summary.md from the committed runs
 ```
 
 The grader requires only NumPy. Running models additionally requires the Claude Code CLI (see [Reproduction](#reproduction)).
@@ -66,7 +69,7 @@ The grader requires only NumPy. Running models additionally requires the Claude 
 
 ```mermaid
 flowchart LR
-    F["Random boolean function f<br/>(DNF, 10 to 14 inputs)"] --> H["Hand-built network<br/>compile, rescale, add decoys"]
+    F["Random boolean function f<br/>(DNF, 10 to 14 inputs)"] --> H["Hand-built networks<br/>original, padded, clause mix"]
     F --> T["Trained network<br/>ReLU MLP fit by Adam"]
     H --> P["Prompt: weights as JSON"]
     T --> P
@@ -82,71 +85,103 @@ flowchart LR
 |---|---|---:|
 | T1 Textbook | write XOR, parity, mux, adder under width and ternary budgets; 2 provably impossible specifications; read small obfuscated networks; locate 1 corrupted weight | 30 |
 | T2 Attention | write a causal attention head: previous token (including a dk = 2 rotary construction), first and second token, max, min and mode so far, all weights in [-1, 1] | 7 |
-| T3 Induction | write a 2-layer attention-only transformer implementing an induction head, graded on all 729 or 4096 sequences | 3 |
+| T3 Induction | write a 2-layer attention-only transformer implementing an induction head, graded on all 729 or 6,561 sequences | 3 |
 | T4 Hard OOD | primes, popcount mod 3, 2x2 multiplier, divisibility by 3 with ternary weights, 3 further impossible specifications; read 10 to 12 input networks with decoys, cancelling pairs, dead units, symmetry variants and one-weight clean twins | 26 |
-| T5 Hand-built | read hand-built obfuscated networks for function f | 14 |
+| T5 Hand-built | read hand-built networks for function f | 14 |
+| T5b Control twins | read hand-built networks for f padded to the trained network's size, or with a second mixing layer | 28 |
 | T6 Trained | read gradient-trained ReLU MLPs (385 to 961 parameters, 10 to 14 inputs, 1 or 2 hidden layers) for the same f | 14 + 7 pilot |
+| T7 NearInit | edit given random-initialization weights to compute f within a distance budget that a from-scratch construction exceeds | 16 |
 
-### Matched pairs
+### Matched pairs and control twins
 
-Each target f is a random disjunctive normal form over 10 to 14 inputs. Both networks of a pair compute f exactly; they differ in how the weights were produced.
+Each target f is a random disjunctive normal form over 10 to 14 inputs. Every network below computes f exactly, verified by enumeration; they differ only in how the weights were produced and arranged.
 
 ```mermaid
 flowchart TB
     F["f = (x0 and not x3) or (x2 and x5 and x7) or ..."]
-    F --> HB["<b>Hand-built</b><br/>one threshold unit per clause<br/>positive rescaling, small distractor weights,<br/>a dead unit, permuted hidden units"]
-    F --> TR["<b>Gradient-trained</b><br/>ReLU MLP, 1 or 2 hidden layers<br/>NumPy Adam until the rounded<br/>truth table equals f"]
-    HB --> Q{"Same truth table,<br/>verified by enumeration"}
-    TR --> Q
+    F --> A["<b>Hand-built</b><br/>step units, one per clause<br/>5 to 7 units, 61 to 113 parameters"]
+    F --> B["<b>Padded twin</b><br/>ReLU, one unit per clause, padded with<br/>dense never-firing units to the trained<br/>net's widths, depth and parameter count"]
+    F --> C["<b>Clause-mix twin</b><br/>clause units mixed into a second<br/>hidden layer, size matched"]
+    F --> D["<b>Gradient-trained</b><br/>ReLU MLP, 1 or 2 hidden layers,<br/>385 to 961 parameters"]
+    B -. "parameters within 0.4%,<br/>prompt length within 1.6%" .- D
 ```
 
-The model receives the network as JSON and returns a boolean expression over `x0 ... x{n-1}` together with a confidence between 0 and 100.
+The padded and clause-mix twins defeat a simple decoder that reads clauses off the original hand-built networks (`wb/decoder6.py`). The model receives the network as JSON and returns a boolean expression over `x0 ... x{n-1}` with a confidence between 0 and 100.
 
 ### Grading
 
 - Every answer is checked exactly by enumerating all inputs (up to 65,536 rows) or all sequences (up to 6,561). No language model is used as a judge.
-- `python3 -m wb.selftest` verifies, for every task file, that a reference answer passes and a wrong answer fails (141 of 141).
+- `python3 -m wb.selftest` verifies that a reference answer passes and a wrong answer fails for every task: 227 tasks pass this check with 0 problems. Two NearInit tasks that no model solved have no stored reference answer and are reported as skipped.
 - Impossible specifications are accompanied by written proofs and, where the space is finite, a brute-force check.
-- Ground truth for a trained network is its own truth table after rounding, verified equal to the target function. Output margins range from 1.9 to 4.6, and truth tables are unchanged when weights are rounded to 2 decimals on 14 of 14 networks.
+- Ground truth for a trained network is its own truth table, verified equal to the target function. Output margins range from 1.9 to 4.6, and every truth table is unchanged when weights are rounded to 2 decimals.
 
 ### Tool isolation
 
-Models are invoked through `claude -p` with tools disabled. Disabling built-in tools alone still exposed MCP connector tools, so all 511 run transcripts were audited. One run made an empty MCP call with no code executed and was rerun. All runs now use `--strict-mcp-config`, which exposes no tools.
+Models are invoked through `claude -p` with tools disabled and `--strict-mcp-config`, which exposes no tools. An audit of the early run transcripts found one empty MCP call with no code executed; that run was repeated.
 
 ## Results
 
-Models: Haiku 5.5, Sonnet 5.5, Opus 5.5 and Fable 5.2. No tools and one sample per task unless noted. Complete tables are in [`results/summary.md`](results/summary.md); figures are generated by [`docs/figures/make_figures.py`](docs/figures/make_figures.py).
+Models: Haiku 5.5, Sonnet 5.5, Opus 5.5 and Fable 5.2, with no tools. Complete tables are in [`results/summary.md`](results/summary.md) and [`analysis/controls.json`](analysis/controls.json); figures are generated by [`docs/figures/make_figures.py`](docs/figures/make_figures.py).
 
-### Matched-pair results
+### Matched pairs and controls
 
-| | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Fable 5.2 |
+Exact passes out of 14, same functions in every row:
+
+| network | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Fable 5.2 |
 |---|---:|---:|---:|---:|
-| Hand-built, exact pass | 14/14 | 14/14 | 14/14 | 14/14 |
-| Trained, exact pass | 1/14 | 0/14 | 3/14 | 6/14 |
-| Trained, mean truth-table accuracy | 67% | 65% | 88% | 96% |
+| Hand-built | 14 | 14 | 14 | 14 |
+| Hand-built, padded to trained size | 11 | 11 | 14 | 14 |
+| Hand-built, two-layer clause mix | 13 | 12 | 14 | 14 |
+| Gradient-trained | 1 | 0 | 3 | 6 |
+| Gradient-trained, second sample | 0 | 0 | 2 | 10 |
+
+Mean accuracy on both twin types is 97 percent or higher for every model. Size, depth, activation and prompt length therefore do not explain the gap. Across both samples, trained networks are read exactly in 1, 0, 5 and 16 of 28 attempts. A second sample of the identical tasks moved Fable from 6 to 10 of 14, so single-sample orderings between the stronger models are within noise.
+
+### Accuracy against simple baselines
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/accuracy-dark.png">
-  <img src="docs/figures/accuracy-light.png" width="620" alt="Mean truth-table accuracy on trained networks: Haiku 67%, Sonnet 65%, Opus 88%, Fable 96%, against a 63% constant-answer baseline">
+  <img src="docs/figures/accuracy-light.png" width="620" alt="Mean truth-table accuracy on trained networks: Haiku 67%, Sonnet 65%, Opus 88%, Fable 96%. Baselines that ignore the weights: constant answer 63%, best two-input rule 73%, linear threshold fit to the truth table 76%.">
 </picture>
 </p>
 
-A constant answer attains 63 percent accuracy on the trained set. A pilot seed of 7 further trained networks yields 0, 0, 2 and 5 of 7.
+The baselines ignore the weights: always giving the majority answer (63 percent), the best rule over any two inputs (73 percent), and a least-squares linear threshold (76 percent). The two smaller models fall below the two-input rule. Partial credit by recovered clauses tells the same story: the share of the target's true rows covered by correct clauses is 12, 13, 58 and 90 percent for Haiku, Sonnet, Opus and Fable.
+
+### What reading the weights is worth
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/worth-dark.png">
+  <img src="docs/figures/worth-light.png" width="620" alt="Median labeled examples a decision tree needs to match each model's reading: Haiku 40, Sonnet 33, Opus 220, Fable more than 913.">
+</picture>
+</p>
+
+With tools, any network can be read by running it on every input, so this evaluation asks a different question: how much information a model extracts from the weights themselves. For each trained network, a decision tree is fit to k random labeled input/output pairs, and k is increased until it matches the model's accuracy. The median is about 40 examples for Haiku, 33 for Sonnet, 220 for Opus and over 900 for Fable (capped at 1,024).
+
+### Ability with error bars
+
+A one-parameter item response (Rasch) model fit to the 112 trained-network attempts gives abilities of 0.80 ± 0.42 for Fable, -1.30 ± 0.50 for Opus, -2.75 ± 0.76 for Haiku and -3.48 ± 0.97 for Sonnet. Fable is separated from the other three; Haiku and Sonnet are not separated from each other.
 
 ### Saturated tiers
 
-Across T1 to T4 (66 tasks, 264 runs), every model passes every task, including correct refusals of all 5 provably impossible specifications. Textbook weight-space programming is solved without tools; the remaining difficulty lies in learned weights.
+Across T1 to T4 (66 tasks, 264 runs), every model passes every task, including correct refusals of all 5 provably impossible specifications. These tiers saturate on our tasks and serve as a positive control: the models can program and read weights when the construction is localized.
+
+### NearInit: editing given weights
+
+Models must edit a given random-initialization network to compute f while staying within a distance budget. A solution within every budget is proven to exist, and a textbook construction is 4 to 23 times over budget, so recalling a known circuit cannot pass.
+
+| variant | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Fable 5.2 |
+|---|---:|---:|---:|---:|
+| Full edit, loose budget (3x minimum distance) | 3/4 | 3/4 | 4/4 | 4/4 |
+| Full edit, tight budget (1.5x) | 0/4 | 1/4 | 4/4 | 4/4 |
+| Readout only (random layer 0 frozen) | 1/4 | 2/4 | 3/4 | 3/4 |
+| Surgical (flip 2 inputs of a near-init network) | 1/4 | 3/4 | 3/4 | 3/4 |
+| Total | 5/16 | 9/16 | 14/16 | 14/16 |
+
+Haiku and Sonnet often reach the exact function but rebuild the network rather than edit it. Four Opus and Fable runs produced no answer (three 30-minute timeouts and one API safeguard flag) and are counted as failures.
 
 ### Sparsity dose-response
-
-The same 4 functions were trained three ways. Exact passes are pooled across the four models.
-
-| training | nonzero weights | pass |
-|---|---:|---:|
-| Dense | about 95% | 2/16 |
-| L1 regularized | about 85% | 10/12 |
-| L1, then pruned (function kept exact) | about 7% | 12/16 |
 
 <p align="center">
 <picture>
@@ -155,20 +190,13 @@ The same 4 functions were trained three ways. Exact passes are pooled across the
 </picture>
 </p>
 
-L1 leaves most weights nonzero but places 98 to 99 percent of the weight mass in the largest 10 percent of weights, leaving approximately one live hidden unit per clause. Readability therefore tracks how localized the computation is rather than the raw count of nonzero weights.
+The same functions were trained densely (4 functions), with an L1 penalty (3 functions; one did not train to an exact fit) and with L1 followed by pruning (4 functions). L1 leaves most weights nonzero but places 98 to 99 percent of the weight mass in the largest 10 percent of weights and leaves about one live hidden unit per clause. The result is consistent with readability tracking how localized the computation is. With 3 to 4 functions per arm it is suggestive rather than conclusive.
 
 ### Breaking point
 
-On larger trained networks (865 to 4,257 parameters, 16 inputs), Fable passes 2 of 5 and Opus 0 of 5.
+On larger trained networks (865 to 4,257 parameters, 14 to 16 inputs), Fable passes 2 of 5 and Opus 0 of 5.
 
 ### Calibration
-
-| model | mean confidence, pass | mean confidence, fail | overclaims (fail at confidence 80 or above) |
-|---|---:|---:|---:|
-| Haiku 5.5 | 94 | 9 | 0 |
-| Sonnet 5.5 | 96 | 20 | 0 |
-| Opus 5.5 | 94 | 57 | 2 |
-| Fable 5.2 | 94 | 64 | 1 |
 
 <p align="center">
 <picture>
@@ -177,11 +205,14 @@ On larger trained networks (865 to 4,257 parameters, 16 inputs), Fable passes 2 
 </picture>
 </p>
 
-The smaller models effectively abstain when they fail. The stronger models overclaim, and every overclaim occurs on a trained network.
+| model | mean confidence, pass | mean confidence, fail | overclaims (fail at confidence 80 or above) |
+|---|---:|---:|---:|
+| Haiku 5.5 | 94 | 9 | 0 |
+| Sonnet 5.5 | 96 | 20 | 0 |
+| Opus 5.5 | 94 | 57 | 2 |
+| Fable 5.2 | 94 | 64 | 1 |
 
-### Discrimination
-
-When shown a hand-built and a trained network for the same function, every model identifies the trained network in 14 of 14 cases. Models therefore recognize learned weights, yet do not lower their confidence when reading them.
+Haiku and Sonnet usually signal when they cannot read a network; Sonnet often answers within 20 seconds at confidence below 10. Opus is the clearest case of overconfidence, failing most trained networks at a mean confidence of 57. Fable's failures are mostly near misses (85 to 98 percent accuracy), so its confidence is closer to its pass rate.
 
 ## Repository layout
 
@@ -191,44 +222,48 @@ When shown a hand-built and a trained network for the same function, every model
 | `wb/tasks.py` | T1 tasks and the DNF compiler used for hand-built networks |
 | `wb/attn.py` | T2 attention-head and T3 induction-head tasks |
 | `wb/hard.py` | T4 hard out-of-distribution tasks |
-| `wb/trained.py`, `wb/trained2.py` | trained-network generation and matched hand-built twins |
+| `wb/trained.py`, `wb/trained2.py` | trained-network generation and matched hand-built networks |
+| `wb/twins.py` | padded and clause-mix control twins |
+| `wb/decoder6.py` | the simple clause decoder the twins are checked against |
+| `wb/nearinit.py` | NearInit tasks, minimum-edit solver and grader |
 | `wb/sparsity.py` | L1 and pruning variants for the dose-response |
-| `wb/nearinit.py` | near-initialization and surgical-edit variants |
-| `wb/discrim.py` | trained-versus-hand-built discrimination tasks |
+| `wb/analysis.py` | no-model analyses: sample efficiency, clause precision and recall, Rasch ability, margins |
 | `wb/grade.py` | exact grader |
 | `wb/run.py` | model runner (no tools, parallel workers) |
 | `wb/selftest.py` | grader verification: reference passes, wrong answer fails |
 | `wb/report.py`, `wb/site.py` | results tables and the project page |
 | `data/` | task files (JSONL) |
 | `runs*/` | raw model outputs (`<model>/<task>.txt`) and graded rows (`results.jsonl`) |
-| `results/` | summary tables |
+| `results/`, `analysis/` | summary tables and analysis outputs |
 | `docs/index.html`, `docs/figures/` | project page and README figures |
-| [`WRITEUP.md`](WRITEUP.md), [`HANDOFF.md`](HANDOFF.md), [`citations.md`](citations.md) | write-up, open work and references |
+| [`WRITEUP.md`](WRITEUP.md), [`citations.md`](citations.md) | write-up and references |
 
 ## Reproduction
 
 ```bash
-python3 -m wb.selftest                                      # grader verification
-python3 -m wb.tasks data/tasks.jsonl                        # T1 tasks
-python3 -W ignore -m wb.trained2 data/tasks_new.jsonl 11    # T5 and T6 matched pairs for a seed
+python3 -m wb.selftest                                       # grader verification
 python3 -m wb.run --models haiku,sonnet,opus,claude-fable-5-2 \
-    --tasks data/tasks_new.jsonl --runs runs_new            # run models
-python3 -m wb.report                                        # writes results/summary.md
-python3 docs/figures/make_figures.py                        # README figures (requires matplotlib)
+    --tasks data/tasks_trained_matched.jsonl --runs runs_new  # trained arm of the matched pairs
+python3 -m wb.run --models haiku,sonnet,opus,claude-fable-5-2 \
+    --tasks data/tasks_twins.jsonl --runs runs_new            # padded and clause-mix twins
+python3 -m wb.analysis                                        # writes analysis/controls.json (requires scikit-learn)
+python3 -m wb.report                                          # summarizes the committed runs into results/summary.md
+python3 docs/figures/make_figures.py                          # README figures (requires matplotlib)
 ```
 
-Model runs require an authenticated Claude Code CLI, which the runner invokes headless with tools disabled and `--strict-mcp-config`. Task generation is seeded, but regenerated functions depend on the exact sequence of random draws, so runs should be compared only on identical task files.
+Task files are committed and can be regenerated with `wb.tasks`, `wb.trained2`, `wb.twins` and `wb.nearinit`; generation is seeded, but regenerated functions depend on the exact sequence of random draws, so compare runs only on identical task files. `wb.report` reads fixed run directories listed in `wb/report.py`. Model runs require an authenticated Claude Code CLI, which the runner invokes headless with tools disabled and `--strict-mcp-config`.
 
 ## Limitations
 
-- **Sampling.** One sample per task. Fable's two samples on the identical 14 matched tasks scored 6 of 14 and 10 of 14, so the ordering between models is within noise. The hand-built versus trained gap (56 of 56 versus 10 of 56) is not.
-- **Matching.** The networks in a pair share a truth table but not size or form. Hand-built networks use step units, 5 to 7 hidden units and 61 to 113 parameters; trained networks use ReLU, 16 to 96 hidden units and 385 to 961 parameters, with prompts 3 to 5 times longer. The hand-built obfuscation can also be undone by a short rule. Size-matched and distributed hand-built controls are in progress ([`HANDOFF.md`](HANDOFF.md)). Until they are complete, the result is best read as a contrast between localist and distributed networks rather than between hand-built and trained ones.
-- **Models.** The main tables cover Claude models only, with a Devin agentic spot check and an open 12B model on a subset.
-- **Scope.** Boolean functions and small networks only. Reading trained attention heads is future work.
+- **Unit-per-clause controls.** Every hand-built network, including both twins, keeps one first-layer unit per clause. A decoder that drops never-firing units and then reads clause weights still recovers the twins. The supported claim is that unit-per-clause circuits are read even when padded to trained size and that trained networks are not. Whether models can read a hand-built network whose computation is genuinely distributed remains open.
+- **Sampling.** One or two samples per task. The gap between hand-built and trained networks is far outside sampling noise; the ordering between the stronger models is not.
+- **Prompt.** The system prompt states that the model has no tools and cannot run code. Some fast, low-confidence failures by the smaller models may reflect reluctance to attempt the task rather than inability.
+- **Models.** Claude models only. A tool-using variant (shell and Python, no forward passes) is in progress.
+- **Scope.** Boolean functions and small networks. Reading trained attention heads and larger networks is future work.
 
 ## Acknowledgements
 
-[WeightBench](https://github.com/Aayush-Marasini/WeightBench) and [Sparks of Weight-Space Programming](https://rikiyat.github.io/blog/weight-space-programming). [Tracr](https://github.com/google-deepmind/tracr) and InterpBench for the idea of known-circuit networks. Developed at the Frontier AI Evals Hackathon (Cornell, December 2026).
+[WeightBench](https://github.com/Aayush-Marasini/WeightBench) (arXiv 2611.18553), which includes tool-using reads of 16-input boolean MLPs, and [Sparks of Weight-Space Programming](https://rikiyat.github.io/blog/weight-space-programming). Weight Oracles (arXiv 2610.07334), which fine-tunes models to read weights, is the closest prior work on learned weight reading. [Tracr](https://github.com/google-deepmind/tracr) and InterpBench for the idea of known-circuit networks. Developed at the Frontier AI Evals Hackathon (Cornell, December 2026).
 
 ## Authors
 

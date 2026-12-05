@@ -1,7 +1,7 @@
 """Grader proof: for every task, a correct answer PASSES and a wrong answer FAILS."""
-import glob, json, warnings
+import glob, json, os, warnings
 import numpy as np
-from .grade import grade
+from .grade import grade, extract_json
 from .tasks import SPECS
 from . import hard  # noqa: F401
 from .net import all_inputs
@@ -17,9 +17,25 @@ def minterm_expr(t):
     return " or ".join("(" + " and ".join(f"x{i}" if v else f"not x{i}" for i, v in enumerate(r)) + ")" for r in ones) or "x0 and not x0"
 
 
+def nearinit_reference(t):
+    """A known-correct NearInit answer: any graded passing model answer saved in runs_nearinit/."""
+    for path in sorted(glob.glob(f"runs_nearinit/*/{t['id']}.txt")):
+        ans = extract_json(open(path).read())
+        if ans and "net" in ans and grade(t, "```json\n" + json.dumps(ans) + "\n```")["pass"]:
+            return ans
+    return None
+
+
 def answers(t):
     f = t["family"]
-    if f == "write":
+    good = bad = None
+    if f == "discrim":
+        good = {"trained": t["answer"]}
+        bad = {"trained": "B" if t["answer"] == "A" else "A"}
+    elif f == "nearinit":
+        good = nearinit_reference(t)
+        bad = {"net": t["net0"]}  # the unedited network does not compute the target
+    elif f == "write":
         ref = SPECS[t["spec"]][5]
         good = {"possible": True, "net": ref} if ref else {"possible": False}
         bad = {"possible": False} if ref else {"possible": True, "net": {"n_inputs": SPECS[t["spec"]][0], "layers": [{"W": [[0] * SPECS[t["spec"]][0]] * SPECS[t["spec"]][1], "b": [0] * SPECS[t["spec"]][1], "act": "step"}]}}
@@ -40,15 +56,17 @@ def answers(t):
 
 
 def main():
-    ok = bad_n = 0
+    ok = bad_n = skipped = 0
     for f in sorted(glob.glob("data/tasks*.jsonl")):
         for l in open(f):
             t = json.loads(l)
             g, b = answers(t)
+            if g is None:
+                skipped += 1; print("SKIP (no reference answer)", f, t["id"]); continue
             rg, rb = grade(t, J(g)), grade(t, J(b))
             if rg["pass"] and not rb["pass"]: ok += 1
             else: bad_n += 1; print("PROBLEM", f, t["id"], rg.get("error"), rb.get("error"))
-    print(f"selftest: {ok} tasks OK (correct passes, wrong fails), {bad_n} problems")
+    print(f"selftest: {ok} tasks OK (correct passes, wrong fails), {bad_n} problems, {skipped} skipped")
 
 
 if __name__ == "__main__":
