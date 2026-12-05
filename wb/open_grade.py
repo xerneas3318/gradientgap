@@ -12,7 +12,8 @@ GROUPS = [("textbook", ["data/tasks.jsonl"]),
           ("old hand-built", ["data/tasks_trained2_regen_hand.jsonl", "data/tasks_trained2_s23_hand.jsonl"]),
           ("padded twin", ["data/tasks_twins.jsonl"], "twin_local"),
           ("distributed twin", ["data/tasks_twins.jsonl"], "twin_dist"),
-          ("trained", ["data/tasks_trained_matched.jsonl"])]
+          ("trained", ["data/tasks_trained_matched.jsonl"]),
+          ("nearinit", ["data/tasks_nearinit.jsonl"])]
 
 
 def bare_json(text):
@@ -59,7 +60,10 @@ def main(root="runs_open"):
             rs = [r for r in rows if r["model"] == m and r["group"] == g[0]]
             accs = [r.get("acc") if r.get("acc") is not None else float(r["pass"]) for r in rs]
             acc = sum(accs) / len(accs) if accs else 0
-            cells.append(f"{sum(r['pass'] for r in rs)}/{len(rs)} ({acc:.2f})")
+            cell = f"{sum(r['pass'] for r in rs)}/{len(rs)} ({acc:.2f})"
+            if g[0] == "nearinit":
+                cell += f" exact {sum(r.get('acc') == 1.0 for r in rs)}, in budget {sum(bool(r.get('within_budget')) for r in rs)}"
+            cells.append(cell)
         lines.append(f"| {m} | " + " | ".join(cells) + " |")
     table = "\n".join(lines)
     open(os.path.join(root, "summary.md"), "w").write(

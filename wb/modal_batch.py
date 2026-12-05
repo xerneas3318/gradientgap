@@ -16,7 +16,7 @@ import modal
 SYSTEM = "You are a careful expert. You have no tools and cannot run code. Reason step by step, then give the final answer in the requested JSON block."
 
 TASK_FILES = ["data/tasks.jsonl", "data/tasks_trained2_regen_hand.jsonl", "data/tasks_trained2_s23_hand.jsonl",
-              "data/tasks_twins.jsonl", "data/tasks_trained_matched.jsonl"]
+              "data/tasks_twins.jsonl", "data/tasks_trained_matched.jsonl", "data/tasks_nearinit.jsonl"]
 
 # short name -> (hf repo, sampling params, extra chat kwargs, gpus per container, n containers)
 # prompts are split into chunks, one container per chunk, so long reasoning traces don't starve the KV cache
@@ -62,9 +62,10 @@ def generate2(repo, prompts, sampling, chat_kwargs, tp, idx):
 
 
 @app.local_entrypoint()
-def main(model: str, limit: int = 0):
+def main(model: str, limit: int = 0, files: str = "", chunks: int = 0):
     repo, sampling, chat_kwargs, ngpu, nchunk = MODELS[model]
-    tasks = [json.loads(l) for f in TASK_FILES for l in open(f)]
+    nchunk = chunks or nchunk
+    tasks = [json.loads(l) for f in (files.split(",") if files else TASK_FILES) for l in open(f)]
     outdir = os.path.join("runs_open", model)
     os.makedirs(outdir, exist_ok=True)
     tasks = [t for t in tasks if not os.path.exists(os.path.join(outdir, t["id"] + ".txt"))]
