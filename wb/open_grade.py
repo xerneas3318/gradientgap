@@ -15,6 +15,20 @@ GROUPS = [("textbook", ["data/tasks.jsonl"]),
           ("trained", ["data/tasks_trained_matched.jsonl"])]
 
 
+def bare_json(text):
+    """Fallback for replies that end with a bare JSON object instead of a fenced block."""
+    tail = text.split("</think>")[-1]
+    end = tail.rfind("}")
+    for i, c in enumerate(tail):
+        if c == "{" and end > i:
+            try:
+                json.loads(tail[i:end + 1])
+                return tail[i:end + 1]
+            except ValueError:
+                continue
+    return None
+
+
 def main(root="runs_open"):
     models = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
     rows = []
@@ -27,7 +41,12 @@ def main(root="runs_open"):
                 p = os.path.join(root, m, t["id"] + ".txt")
                 if not os.path.exists(p):
                     continue
-                r = grade(t, open(p).read())
+                text = open(p).read()
+                r = grade(t, text)
+                r["unfenced"] = False
+                if r["error"] == "no json" and bare_json(text):
+                    r = grade(t, "```json\n" + bare_json(text) + "\n```")
+                    r["unfenced"] = True
                 r.update(model=m, group=g[0])
                 rows.append(r)
     with open(os.path.join(root, "results.jsonl"), "w") as f:
@@ -44,7 +63,8 @@ def main(root="runs_open"):
         lines.append(f"| {m} | " + " | ".join(cells) + " |")
     table = "\n".join(lines)
     open(os.path.join(root, "summary.md"), "w").write(
-        "Pass count per group, mean accuracy in parentheses (no json counts as 0).\n\n" + table + "\n")
+        "Pass count per group, mean accuracy in parentheses (no json counts as 0). "
+        "Replies ending in a bare unfenced JSON object are graded on that object (flag unfenced in results.jsonl).\n\n" + table + "\n")
     print(table)
 
 

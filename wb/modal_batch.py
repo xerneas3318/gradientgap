@@ -18,13 +18,14 @@ SYSTEM = "You are a careful expert. You have no tools and cannot run code. Reaso
 TASK_FILES = ["data/tasks.jsonl", "data/tasks_trained2_regen_hand.jsonl", "data/tasks_trained2_s23_hand.jsonl",
               "data/tasks_twins.jsonl", "data/tasks_trained_matched.jsonl"]
 
-# short name -> (hf repo, sampling params, extra chat kwargs)
+# short name -> (hf repo, sampling params, extra chat kwargs, gpus per container, n containers)
+# prompts are split into chunks, one container per chunk, so long reasoning traces don't starve the KV cache
 MODELS = {
     "gpt-oss-120b": ("openai/gpt-oss-120b", dict(temperature=1.0, top_p=1.0, max_tokens=32768),
-                     dict(chat_template_kwargs={"reasoning_effort": "high"})),
+                     dict(chat_template_kwargs={"reasoning_effort": "high"}), 2, 1),
     "qwen3-30b-thinking": ("Qwen/Qwen3-30B-A3B-Thinking-2507",
-                           dict(temperature=0.6, top_p=0.95, top_k=20, max_tokens=32768), {}),
-    "qwen3-30b-instruct": ("Qwen/Qwen3-30B-A3B-Instruct-2507", dict(temperature=0.0, max_tokens=16384), {}),
+                           dict(temperature=0.6, top_p=0.95, top_k=20, max_tokens=32768), {}, 1, 4),
+    "qwen3-30b-instruct": ("Qwen/Qwen3-30B-A3B-Instruct-2507", dict(temperature=0.0, max_tokens=16384), {}, 1, 1),
 }
 
 GPU = "H100"
@@ -35,24 +36,34 @@ vol = modal.Volume.from_name("wb-hf-cache", create_if_missing=True)
 app = modal.App("wb-open-models", image=image)
 
 
-@app.function(gpu=GPU, volumes={"/cache": vol}, timeout=3600)
-def generate(repo, prompts, sampling, chat_kwargs):
+def _generate(repo, prompts, sampling, chat_kwargs, tp, idx):
     import time
     from vllm import LLM, SamplingParams
     t0 = time.time()
-    llm = LLM(model=repo, max_model_len=40960, gpu_memory_utilization=0.92, trust_remote_code=True)
+    llm = LLM(model=repo, max_model_len=40960, gpu_memory_utilization=0.92, trust_remote_code=True,
+              tensor_parallel_size=tp)
     vol.commit()
     t1 = time.time()
     convs = [[{"role": "system", "content": SYSTEM}, {"role": "user", "content": p}] for p in prompts]
     outs = llm.chat(convs, SamplingParams(**sampling), use_tqdm=False, **chat_kwargs)
     texts = [o.outputs[0].text for o in outs]
     ntok = [len(o.outputs[0].token_ids) for o in outs]
-    return {"texts": texts, "ntok": ntok, "load_s": t1 - t0, "gen_s": time.time() - t1}
+    return {"idx": idx, "texts": texts, "ntok": ntok, "load_s": t1 - t0, "gen_s": time.time() - t1}
+
+
+@app.function(gpu=GPU, volumes={"/cache": vol}, timeout=3600)
+def generate(repo, prompts, sampling, chat_kwargs, tp, idx):
+    return _generate(repo, prompts, sampling, chat_kwargs, tp, idx)
+
+
+@app.function(gpu=f"{GPU}:2", volumes={"/cache": vol}, timeout=3600)
+def generate2(repo, prompts, sampling, chat_kwargs, tp, idx):
+    return _generate(repo, prompts, sampling, chat_kwargs, tp, idx)
 
 
 @app.local_entrypoint()
 def main(model: str, limit: int = 0):
-    repo, sampling, chat_kwargs = MODELS[model]
+    repo, sampling, chat_kwargs, ngpu, nchunk = MODELS[model]
     tasks = [json.loads(l) for f in TASK_FILES for l in open(f)]
     outdir = os.path.join("runs_open", model)
     os.makedirs(outdir, exist_ok=True)
@@ -62,10 +73,18 @@ def main(model: str, limit: int = 0):
     print(f"{model}: {len(tasks)} prompts")
     if not tasks:
         return
-    r = generate.remote(repo, [t["prompt"] for t in tasks], sampling, chat_kwargs)
-    for t, text in zip(tasks, r["texts"]):
-        open(os.path.join(outdir, t["id"] + ".txt"), "w").write(text)
-    meta = {"model": model, "repo": repo, "sampling": sampling, "chat_kwargs": chat_kwargs, "gpu": GPU,
-            "n": len(tasks), "load_s": r["load_s"], "gen_s": r["gen_s"], "ntok": dict(zip([t["id"] for t in tasks], r["ntok"]))}
-    open(os.path.join(outdir, "_meta.jsonl"), "a").write(json.dumps(meta) + "\n")
-    print(f"done: load {r['load_s']:.0f}s gen {r['gen_s']:.0f}s, max tokens out {max(r['ntok'])}")
+    chunks = [tasks[i::nchunk] for i in range(nchunk) if tasks[i::nchunk]]
+    fn = generate2 if ngpu == 2 else generate
+    args = [(repo, [t["prompt"] for t in c], sampling, chat_kwargs, ngpu, i) for i, c in enumerate(chunks)]
+    for r in fn.starmap(args, order_outputs=False, return_exceptions=True):
+        if isinstance(r, BaseException) or not isinstance(r, dict):
+            print("chunk failed:", repr(r)[:300])
+            continue
+        c = chunks[r["idx"]]
+        for t, text in zip(c, r["texts"]):
+            open(os.path.join(outdir, t["id"] + ".txt"), "w").write(text)
+        meta = {"model": model, "repo": repo, "sampling": sampling, "chat_kwargs": chat_kwargs, "gpu": f"{GPU}:{ngpu}",
+                "chunk": r["idx"], "n": len(c), "load_s": r["load_s"], "gen_s": r["gen_s"],
+                "ntok": dict(zip([t["id"] for t in c], r["ntok"]))}
+        open(os.path.join(outdir, "_meta.jsonl"), "a").write(json.dumps(meta) + "\n")
+        print(f"chunk {r['idx']} done: load {r['load_s']:.0f}s gen {r['gen_s']:.0f}s, max tokens out {max(r['ntok'])}")
