@@ -9,7 +9,7 @@ A loose script for the 3-minute finalist pitch plus 2 minutes of Q&A, with the r
 
 ## The idea in one breath
 
-> Models can read a neural network a person built, but most can't read one that training built, even when both compute exactly the same thing at exactly the same size. Only the very strongest models get through.
+> We built an eval of how good models are at weight-space programming. They read networks people build almost perfectly (56/56), but mostly fail on networks training builds for the identical function at the identical size (10/56). Only the very strongest get through.
 
 **Why it matters:** every AI system in use is trained; none are hand-built. Labs are starting to ask AI to inspect other AI by reading its weights. Our result says the easy, hand-built case tells you almost nothing about the case that actually matters.
 
@@ -54,7 +54,7 @@ Here's Sonnet. On the hand-built twin: perfect, and it's 90 percent sure. On the
 **Say:**
 "Across 14 rules, every model reads all 14 hand-built networks. Pad them to the trained size and they still read 50 and 53 out of 56. Trained networks: 10 out of 56. Open-weight models: zero. Only the very strongest get through. GPT-6.2-Astra solved all 6 we gave it, and Fable about half."
 
-**Do:** scroll to the chart.
+**Do:** scroll to section 01. The first chart shows every model (Claude, GPT-6.2, open models) on padded twins and trained nets; the second shows the four Claude bars per model.
 
 **Why it matters:** the padded twins kill the obvious objection, "trained nets are just bigger". And the spread between models (zero, a few, about half, all) shows this is a real capability frontier that separates models, which is exactly what a good eval should do.
 
@@ -63,7 +63,7 @@ Here's Sonnet. On the hand-built twin: perfect, and it's 90 percent sure. On the
 **Say:**
 "So what exactly fails? They know which inputs matter: Opus gets that 14 out of 14. Give them four candidate formulas and they pick the right one every time. But ask them to write the formula out and they collapse. Even the successes are mostly arithmetic: 18 of 22 came from plugging in inputs by hand, not from reading the network."
 
-**Do:** scroll to the stat cards.
+**Do:** scroll to the stat cards in section 03. The multiple-choice chart sits at the end of section 02 if you want to show it.
 
 **Why it matters:** this explains why existing evals look better than reality. Multiple-choice weight-reading tests, like WeightBench's, measure recognition. Real interpretability needs production. Models can recognize the answer but not produce it.
 
@@ -97,6 +97,20 @@ Here's Sonnet. On the hand-built twin: perfect, and it's 90 percent sure. On the
 **Say:** "On trained networks, Haiku and Sonnet get about 65 percent of inputs right. A rule that looks at just two inputs, without reading the network at all, gets 73. Another way to put it: reading 385 weights is worth about 40 random examples to Haiku, and over 900 to Fable."
 
 **Why it matters:** it turns "fails" into a measurement. The small models extract almost nothing from the weights, and the "worth k examples" number gives every model a single, comparable score.
+
+### Section 02 extras: multiple choice and calibration charts
+
+**Multiple-choice chart:** for each model, picking the right formula from 4 (high) against writing it (low), with the network-hidden controls. **Say:** "Recognizing is easy. Producing is the hard part."
+
+**Calibration chart:** confidence when right against when wrong. **Say:** "Haiku and Sonnet know when they're guessing. Opus stays at about 57 percent confidence when it's wrong."
+
+**Why it matters:** an AI auditor that is confidently wrong is worse than one that says "I don't know".
+
+### Prompting: would a better prompt fix it?
+
+**Say:** "We tried. Telling Opus how many clauses the rule has raises it from 3 to 8 out of 14. A worked example or a step-by-step instruction does nothing."
+
+**Why it matters:** generic prompting doesn't close the gap; only giving away part of the answer helps. Part of what models can't extract from trained weights is the rule's basic structure.
 
 ### Section 05: NearInit, our new way to measure writing weights
 
@@ -160,6 +174,13 @@ Here's Sonnet. On the hand-built twin: perfect, and it's 90 percent sure. On the
 "It checks every answer on every input. Every task has a known-correct answer that must pass and a wrong one that must fail, checked automatically. A red-team pass found one grader bug; we fixed it and no published result changed."
 *Holds up because:* it's verified, not asserted.
 
+**"Would a better prompt fix it?"**
+"Only if you give away part of the answer. Telling Opus the number of clauses takes it from 3 to 8 out of 14. A worked example or step-by-step instructions don't help."
+*Holds up because:* we ran the prompt variants instead of guessing.
+
+**"How many tasks?"**
+"369 tasks in all, every one graded exactly. The core is 138: 66 textbook, 14 hand-built, 14 trained, 28 size-matched twins and 16 NearInit."
+
 **"Why is Sonnet worse than Haiku?"**
 "They're both near zero on trained networks and not statistically different. Sonnet often gives up within 20 seconds at very low confidence."
 
@@ -180,6 +201,9 @@ Here's Sonnet. On the hand-built twin: perfect, and it's 90 percent sure. On the
 - Confidence when wrong: Haiku 9, Sonnet 20, Opus 57, Fable 64.
 - NearInit: Opus 14/16, Fable 14/16, Sonnet 9/16, Haiku 5/16.
 - Textbook tasks (XOR, adders, primes, attention heads, induction head, impossible specs): 66/66 for every model.
+- Prompting (Opus, trained): clause-count hint 8/14, worked example 2/13, step-by-step 3/14, original 3/14.
+- Tasks: 369 total; core 138.
+- Models: Claude Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.2; GPT-6.2 Astra, Sol, Luna; GPT-OSS-120B; Qwen3-30B.
 
 ## Say this, not that
 
@@ -191,6 +215,8 @@ Here's Sonnet. On the hand-built twin: perfect, and it's 90 percent sure. On the
 | "Fable beats Opus." | "The top models are within noise of each other." | Fable went 6 then 10 of 14 on the same tasks. |
 | "Multiple choice gets it from the weights alone." | "The weights add 6 to 8 tasks over guessing." | Near-miss decoys reach 6 to 8 of 14 with the network hidden. |
 | "Models can tell trained weights from hand-built." | (don't mention it) | That result was an artifact and was dropped. |
+
+The charts label one model "GPT-6 Luna"; say "GPT-6.2 Luna", as in the tables.
 
 Fable wasn't run in tools mode, on the bigger networks, on the follow-up questions or on multiple choice (usage limit). If asked: "Fable hit a usage limit; those rows are Haiku, Sonnet and Opus."
 
