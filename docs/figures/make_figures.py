@@ -56,30 +56,47 @@ def bars(ax, t, xs, vals, color, labels, width):
 
 
 def gap(t, mode):
-    fig, ax = base(t, h=3.6)
-    arms = [("Hand-built", [14, 14, 14, 14], "s1"),
-            ("Hand-built, padded to trained size", [11, 11, 14, 14], "s3"),
-            ("Hand-built, two-layer clause mix", [13, 12, 14, 14], "s4"),
-            ("Gradient-trained", [1, 0, 3, 6], "s2")]
+    """Four network types for the same functions, every model, percent exact (n differs by model).
+    Claude: 14 per arm, trained pooled over 2 samples (28). Open models: 14 (runs_open). GPT via Codex: 6, only the
+    padded twin and trained arms were run."""
+    N = None
+    rows = [  # name, hand, padded, clause mix, trained, trained label
+        ("Qwen3-30B\nthinking", 11 / 14, 0 / 14, 0 / 14, 0 / 14, "0/14"),
+        ("GPT-OSS\n120B", 13 / 14, 0 / 14, 0 / 14, 0 / 14, "0/14"),
+        ("GPT-6\nLuna", N, 6 / 6, N, 0 / 6, "0/6"),
+        ("Haiku\n5.5", 14 / 14, 11 / 14, 13 / 14, 1 / 28, "1/28"),
+        ("Sonnet\n5.5", 14 / 14, 11 / 14, 12 / 14, 0 / 28, "0/28"),
+        ("Opus\n5.5", 14 / 14, 14 / 14, 14 / 14, 5 / 28, "5/28"),
+        ("Fable\n5.2", 14 / 14, 14 / 14, 14 / 14, 16 / 28, "16/28"),
+        ("GPT-6.2\nSol", N, 6 / 6, N, 4 / 6, "4/6"),
+        ("GPT-6.2\nAstra", N, 6 / 6, N, 6 / 6, "6/6"),
+    ]
+    arms = [("Hand-built", 1, "s1"), ("Hand-built, padded to trained size", 2, "s3"),
+            ("Hand-built, two-layer clause mix", 3, "s4"), ("Gradient-trained", 4, "s2")]
+    fig, ax = base(t, w=9.6, h=3.9)
     w = 0.2
-    for k, (name, vals, col) in enumerate(arms):
-        xs = [i + (k - 1.5) * (w + 0.01) for i in range(len(MODELS))]
-        b = ax.bar(xs, vals, w, color=t[col], edgecolor=t["surface"], linewidth=1.2, label=name)
-        if col == "s2":
-            for rect, v in zip(b, vals):
-                ax.text(rect.get_x() + rect.get_width() / 2, v + 0.4, str(v), ha="center", va="bottom",
-                        fontsize=8, color=t["ink2"])
-    ax.set_xticks(range(len(MODELS)))
-    ax.set_xticklabels(MODELS, color=t["ink2"])
-    ax.set_ylim(0, 15)
-    ax.set_yticks([0, 7, 14])
-    ax.set_ylabel("exact passes (of 14)", color=t["muted"], fontsize=8.5)
-    lg = ax.legend(frameon=False, fontsize=7.5, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2)
+    for k, (name, col_i, col) in enumerate(arms):
+        xs = [i + (k - 1.5) * (w + 0.01) for i in range(len(rows))]
+        vals = [r[col_i] for r in rows]
+        ax.bar(xs, [100 * v if v is not None else 0 for v in vals], w, color=t[col], edgecolor=t["surface"],
+               linewidth=1.0, label=name)
+        for x, v, r in zip(xs, vals, rows):
+            if v is None:
+                ax.text(x, 2, "not run", rotation=90, ha="center", va="bottom", fontsize=6, color=t["muted"])
+            elif col == "s2":
+                ax.text(x, 100 * v + 2, r[5], ha="center", va="bottom", fontsize=6.5, color=t["ink2"], rotation=0)
+    ax.set_xticks(range(len(rows)))
+    ax.set_xticklabels([r[0] for r in rows], color=t["ink2"], fontsize=8)
+    ax.set_ylim(0, 112)
+    ax.set_yticks([0, 50, 100])
+    ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter())
+    ax.set_ylabel("exact pass", color=t["muted"], fontsize=8.5)
+    lg = ax.legend(frameon=False, fontsize=7.5, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=4)
     for txt in lg.get_texts():
         txt.set_color(t["ink2"])
-    title(fig, t, "Same 14 functions: hand-built nets are read, trained nets are not",
-          "Exact pass, no tools. Padded twins match the trained net's size, depth and prompt length.")
-    fig.subplots_adjust(top=0.70, bottom=0.10, left=0.09, right=0.98)
+    title(fig, t, "Same functions, four kinds of network, every model",
+          "Exact pass, no tools. Claude: 14 per arm, trained over 2 samples (28). Open models: 14. GPT via Codex: 6 (two arms run).")
+    fig.subplots_adjust(top=0.74, bottom=0.14, left=0.07, right=0.99)
     fig.savefig(os.path.join(OUT, f"gap-{mode}.png"), facecolor=t["surface"])
     plt.close(fig)
 
