@@ -85,6 +85,9 @@ def grade(task, text):
                 r["violations"] = [f"R={R} or layers={len(ans['layers'])}"]
             r["acc"] = score_2layer(ans, task["V"], task["T"])
             r["pass"] = r["acc"] == 1.0 and not r.get("violations")
+        elif task["family"] == "nearinit":
+            from .nearinit import grade_nearinit
+            r.update(grade_nearinit(task, ans))
         elif task["family"] == "debug":
             fixed = copy.deepcopy(task["broken"])
             L = fixed["layers"][int(ans["layer"])]
