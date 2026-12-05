@@ -76,7 +76,16 @@ Raw model outputs live in `runs*/<model>/<task>.txt`, graded rows in `runs*/resu
 
 ## Results
 
-See [`results/summary.md`](results/summary.md).
+Matched pairs, same 14 functions:
+
+| | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Fable 5.2 |
+|---|---|---|---|---|
+| Hand-built weights | 14/14 | 14/14 | 14/14 | 14/14 |
+| Gradient-trained weights | 1/14 (67%) | 0/14 (65%) | 3/14 (88%) | 6/14 (96%) |
+
+Constant-answer baseline: 63%. Sparsity dose-response (same functions): dense 2/16, L1 10/12, L1 plus pruning 12/16. All textbook, attention, induction and hard OOD tiers: 66/66 for every model.
+
+Full write-up: [`WRITEUP.md`](WRITEUP.md). Tables: [`results/summary.md`](results/summary.md). Site: [`docs/index.html`](docs/index.html).
 
 ## Roadmap
 

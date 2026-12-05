@@ -15,7 +15,7 @@ from . import hard  # noqa: F401  registers hard SPECS
 SYSTEM = "You are a careful expert. You have no tools and cannot run code. Reason step by step, then give the final answer in the requested JSON block."
 
 
-def call_claude(model, prompt, timeout=900):
+def call_claude(model, prompt, timeout=1800):
     t0 = time.time()
     p = subprocess.run(["claude", "-p", "--model", model, "--tools", "", "--strict-mcp-config", "--system-prompt", SYSTEM],
                        input=prompt, capture_output=True, text=True, timeout=timeout, cwd="/tmp")
