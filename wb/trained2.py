@@ -42,11 +42,17 @@ def to_net(Ws, bs, n):
     return {"n_inputs": n, "layers": L}
 
 
-def build(seed=11):
+LADDERS = {
+    "base": [(10, 4, 3, [32]), (10, 5, 3, [64]), (12, 4, 3, [32]), (12, 5, 4, [16, 16]),
+             (12, 6, 3, [32, 16]), (14, 5, 4, [32]), (14, 6, 4, [24, 16])],
+    "xl": [(14, 6, 4, [64]), (16, 6, 4, [48]), (16, 7, 4, [64, 32]), (16, 8, 4, [96]), (16, 8, 5, [64, 48])],
+}
+
+
+def build(seed=11, ladder="base"):
     rng = random.Random(seed)
     tasks = []; hand_tasks = []
-    for n, nt, lp, sizes in [(10, 4, 3, [32]), (10, 5, 3, [64]), (12, 4, 3, [32]), (12, 5, 4, [16, 16]),
-                             (12, 6, 3, [32, 16]), (14, 5, 4, [32]), (14, 6, 4, [24, 16])]:
+    for n, nt, lp, sizes in LADDERS[ladder]:
         while True:
             terms = random_dnf(rng, n, nt, lp); tbl = dnf_table(terms, n)
             if 0.1 < tbl.mean() < 0.6: break
@@ -57,7 +63,7 @@ def build(seed=11):
             if np.array_equal(truth_table(net), tbl): break
         else:
             print("FAILED", n, sizes); continue
-        tid = f"tread_n{n}_t{nt}_h{'x'.join(map(str, sizes))}" + ("" if seed == 11 else f"_s{seed}")
+        tid = f"tread_n{n}_t{nt}_h{'x'.join(map(str, sizes))}" + ("" if seed == 11 else f"_s{seed}") + ("" if ladder == "base" else f"_{ladder}")
         from .tasks import compile_dnf
         hand = compile_dnf(terms, n, random.Random(rng.randrange(10 ** 6)))
         assert np.array_equal(truth_table(hand), tbl)
@@ -72,7 +78,7 @@ def build(seed=11):
 
 if __name__ == "__main__":
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 11
-    T, H = build(seed)
+    T, H = build(seed, sys.argv[3] if len(sys.argv) > 3 else "base")
     with open(sys.argv[1], "w") as f:
         for t in T: f.write(json.dumps(t) + "\n")
     with open(sys.argv[1].replace(".jsonl", "_hand.jsonl"), "w") as f:

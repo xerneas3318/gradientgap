@@ -14,7 +14,7 @@ TIERS = [  # (label, runs dir, task files)
     ("T3 2-layer induction head + bounded", "runs_attn2", ["data/tasks_attn2.jsonl"]),
     ("T4 hard OOD write + obfuscated 10-12 input read", "runs_hard", ["data/tasks_hard.jsonl"]),
     ("T5 hand-built read (matched twins)", "runs_ladder", ["data/tasks_trained2_regen_hand.jsonl", "data/tasks_trained2_s23_hand.jsonl"]),
-    ("T6 gradient-trained read (385-961 params)", "runs_ladder", ["data/tasks_trained2_regen.jsonl", "data/tasks_trained2_s23.jsonl"]),
+    ("T6 gradient-trained read (385-961 params, matched)", "runs_ladder", ["data/tasks_trained2_regen.jsonl", "data/tasks_trained2_s23.jsonl"]),
     ("T6b gradient-trained read, pilot seed", "runs_trained2", ["data/tasks_trained2.jsonl"]),
 ]
 
