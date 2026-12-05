@@ -13,6 +13,8 @@ import matplotlib.ticker
 
 OUT = os.path.dirname(os.path.abspath(__file__))
 MODELS = ["Haiku 5.5", "Sonnet 5.5", "Opus 5.5", "Fable 5.2"]
+# Claude (14 trained nets) plus GPT via Codex (6 of those nets, runs_codex/)
+MODELS7 = MODELS + ["GPT-6\nLuna", "GPT-6.2\nSol", "GPT-6.2\nAstra"]
 THEMES = {
     "light": dict(surface="#fcfcfb", ink="#0b0b0b", ink2="#52514e", muted="#898781",
                   grid="#e1e0d9", axis="#c3c2b7", s1="#2a78d6", s2="#eb6834", s3="#1baf7a", s4="#eda100"),
@@ -83,22 +85,22 @@ def gap(t, mode):
 
 
 def accuracy(t, mode):
-    fig, ax = base(t)
-    acc = [67, 65, 88, 96]
-    x = range(len(MODELS))
+    fig, ax = base(t, w=7.2)
+    acc = [67, 65, 88, 96, 33, 99, 100]
+    x = range(len(MODELS7))
     bars(ax, t, list(x), acc, t["s2"], [f"{v}%" for v in acc], 0.5)
     for y, lab in ((63, "constant answer 63%"), (73, "best 2-input rule 73%"), (76, "linear threshold 76%")):
         ax.axhline(y, color=t["ink2"], linestyle=(0, (4, 3)), linewidth=0.8)
-    ax.text(-0.42, 61.6, "constant 63%", fontsize=7, color=t["ink2"], va="top")
-    ax.text(1.0, 72.6, "2-input rule 73%", fontsize=7, color=t["ink2"], va="top", ha="center")
-    ax.text(1.0, 76.4, "linear threshold 76%", fontsize=7, color=t["ink2"], va="bottom", ha="center")
+    ax.text(4.0, 61.6, "constant 63%", fontsize=7, color=t["ink2"], va="top", ha="center")
+    ax.text(4.0, 72.6, "2-input rule 73%", fontsize=7, color=t["ink2"], va="top", ha="center")
+    ax.text(4.0, 76.4, "linear threshold 76%", fontsize=7, color=t["ink2"], va="bottom", ha="center")
     ax.set_xticks(list(x))
-    ax.set_xticklabels(MODELS, color=t["ink2"])
-    ax.set_ylim(50, 102)
-    ax.set_yticks([50, 100])
-    ax.set_yticklabels(["50%", "100%"])
+    ax.set_xticklabels(MODELS7, color=t["ink2"], fontsize=8)
+    ax.set_ylim(0, 108)
+    ax.set_yticks([0, 50, 100])
+    ax.set_yticklabels(["0%", "50%", "100%"])
     title(fig, t, "Truth-table accuracy on gradient-trained networks",
-          "Mean over 14 trained nets. Dashed lines: simple baselines that ignore the weights. Axis starts at 50%.")
+          "Claude: mean over 14 trained nets. GPT: 6 of them (Luna's 3 empty answers score 0). Dashed: baselines.")
     fig.subplots_adjust(top=0.78, bottom=0.12, left=0.09, right=0.98)
     fig.savefig(os.path.join(OUT, f"accuracy-{mode}.png"), facecolor=t["surface"])
     plt.close(fig)
@@ -123,22 +125,22 @@ def sparsity(t, mode):
 
 
 def calibration(t, mode):
-    fig, ax = base(t)
-    ok, bad = [94, 96, 94, 94], [9, 20, 57, 64]
-    x = range(len(MODELS))
+    fig, ax = base(t, w=7.2)
+    ok, bad = [94, 96, 94, 94, 94, 99, 97], [9, 20, 57, 64, 1, 91, 0]
+    x = range(len(MODELS7))
     w = 0.36
     b1 = bars(ax, t, [i - w / 2 - 0.01 for i in x], ok, t["s1"], [str(v) for v in ok], w)
-    b2 = bars(ax, t, [i + w / 2 + 0.01 for i in x], bad, t["s2"], [str(v) for v in bad], w)
+    b2 = bars(ax, t, [i + w / 2 + 0.01 for i in x], bad, t["s2"], [str(v) for v in bad[:-1]] + ["never wrong"], w)
     b1.set_label("Answer correct")
     b2.set_label("Answer wrong")
     ax.set_xticks(list(x))
-    ax.set_xticklabels(MODELS, color=t["ink2"])
+    ax.set_xticklabels(MODELS7, color=t["ink2"], fontsize=8)
     ax.set_ylim(0, 118)
     ax.set_yticks([0, 50, 100])
     ax.set_ylabel("mean confidence (0 to 100)", color=t["muted"], fontsize=8.5)
     legend(ax, t)
     title(fig, t, "Confidence when right and when wrong",
-          "Mean self-reported confidence by outcome. Failures are almost all on trained networks.")
+          "Mean self-reported confidence by outcome. GPT-6.2-Sol is confidently wrong (91); Astra was never wrong.")
     fig.subplots_adjust(top=0.74, bottom=0.12, left=0.09, right=0.98)
     fig.savefig(os.path.join(OUT, f"calibration-{mode}.png"), facecolor=t["surface"])
     plt.close(fig)
@@ -155,9 +157,11 @@ def worth(t, mode):
             return 8 if "<" in k else 1024
         return k
     med = [statistics.median(num(v["models"][m]["k_star"]) for v in se.values()) for m in keys]
-    fig, ax = base(t)
-    labs = [f"{m:.0f}" for m in med[:3]] + [f"{med[3]:.0f}+"]
-    b = ax.bar(range(4), med, 0.5, color=t["s1"], edgecolor=t["surface"], linewidth=1.5)
+    # GPT via Codex on 6 of the 14 nets (wb.analysis.k_star on runs_codex accuracies): Luna 8, Sol and Astra 1,024+
+    med += [8, 1024, 1024]
+    fig, ax = base(t, w=7.2)
+    labs = [f"{m:.0f}" for m in med[:3]] + [f"{med[3]:.0f}+", "8 or fewer", "1,024+", "1,024+"]
+    b = ax.bar(range(7), med, 0.5, color=t["s1"], edgecolor=t["surface"], linewidth=1.5)
     for rect, lab in zip(b, labs):
         ax.text(rect.get_x() + rect.get_width() / 2, rect.get_height() * 1.12, lab, ha="center", va="bottom",
                 fontsize=8, color=t["ink2"])
@@ -166,13 +170,75 @@ def worth(t, mode):
     ax.set_ylim(5, 3000)
     ax.set_yticks([10, 100, 1000])
     ax.set_yticklabels(["10", "100", "1,000"])
-    ax.set_xticks(range(4))
-    ax.set_xticklabels(MODELS, color=t["ink2"])
+    ax.set_xticks(range(7))
+    ax.set_xticklabels(MODELS7, color=t["ink2"], fontsize=8)
     ax.set_ylabel("labeled examples (log)", color=t["muted"], fontsize=8.5)
     title(fig, t, "What reading the weights is worth",
           "Median random input/output examples a decision tree needs to match each model. Capped at 1,024.")
     fig.subplots_adjust(top=0.78, bottom=0.12, left=0.11, right=0.98)
     fig.savefig(os.path.join(OUT, f"worth-{mode}.png"), facecolor=t["surface"])
+    plt.close(fig)
+
+
+def frontier(t, mode):
+    """Padded hand-built twin vs gradient-trained, every model, as percent exact (n differs per model)."""
+    rows = [("Qwen3-30B\nthinking", 0 / 14, 0 / 14), ("GPT-OSS\n120B", 0 / 14, 0 / 14),
+            ("GPT-6\nLuna", 6 / 6, 0 / 6), ("Haiku\n5.5", 11 / 14, 1 / 28), ("Sonnet\n5.5", 11 / 14, 0 / 28),
+            ("Opus\n5.5", 14 / 14, 5 / 28), ("Fable\n5.2", 14 / 14, 16 / 28),
+            ("GPT-6.2\nSol", 6 / 6, 4 / 6), ("GPT-6.2\nAstra", 6 / 6, 6 / 6)]
+    fig, ax = base(t, w=7.2, h=3.6)
+    w = 0.38
+    xs = range(len(rows))
+    ax.bar([x - w / 2 - 0.01 for x in xs], [100 * r[1] for r in rows], w, color=t["s3"], edgecolor=t["surface"],
+           linewidth=1.2, label="Hand-built, padded to trained size")
+    b = ax.bar([x + w / 2 + 0.01 for x in xs], [100 * r[2] for r in rows], w, color=t["s2"], edgecolor=t["surface"],
+               linewidth=1.2, label="Gradient-trained, same functions")
+    for rect, r in zip(b, rows):
+        ax.text(rect.get_x() + rect.get_width() / 2, 100 * r[2] + 2, f"{100 * r[2]:.0f}", ha="center", va="bottom",
+                fontsize=7.5, color=t["ink2"])
+    ax.set_xticks(list(xs))
+    ax.set_xticklabels([r[0] for r in rows], color=t["ink2"], fontsize=7.5)
+    ax.set_ylim(0, 112)
+    ax.set_yticks([0, 50, 100])
+    ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter())
+    lg = ax.legend(frameon=False, fontsize=7.5, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2)
+    for txt in lg.get_texts():
+        txt.set_color(t["ink2"])
+    title(fig, t, "Every model reads the hand-built twin; only the strongest read trained weights",
+          "Exact pass, no tools. Claude: 14 twins, 28 trained (2 samples). GPT via Codex: 6 and 6. Open models: 14 and 14.")
+    fig.subplots_adjust(top=0.70, bottom=0.17, left=0.08, right=0.99)
+    fig.savefig(os.path.join(OUT, f"frontier-{mode}.png"), facecolor=t["surface"])
+    plt.close(fig)
+
+
+def mcq(t, mode):
+    """Pick the formula from 4 options vs write it, same 14 trained nets."""
+    arms = [("Pick from 4, near-miss decoys", [14, 14, 14], "s1"),
+            ("Pick from 4, network hidden (control)", [6, 8, 7], "s4"),
+            ("Write the formula", [1, 0, 3], "s2")]
+    names = ["Haiku 5.5", "Sonnet 5.5", "Opus 5.5"]
+    fig, ax = base(t, h=3.5)
+    w = 0.26
+    for k, (name, vals, col) in enumerate(arms):
+        xs = [i + (k - 1) * (w + 0.01) for i in range(len(names))]
+        b = ax.bar(xs, vals, w, color=t[col], edgecolor=t["surface"], linewidth=1.2, label=name)
+        for rect, v in zip(b, vals):
+            ax.text(rect.get_x() + rect.get_width() / 2, v + 0.3, str(v), ha="center", va="bottom", fontsize=8,
+                    color=t["ink2"])
+    ax.axhline(3.5, color=t["muted"], linewidth=0.8, linestyle=(0, (3, 3)))
+    ax.text(2.55, 3.8, "chance (picking)", color=t["muted"], fontsize=7.5, ha="right")
+    ax.set_xticks(range(len(names)))
+    ax.set_xticklabels(names, color=t["ink2"])
+    ax.set_ylim(0, 16)
+    ax.set_yticks([0, 7, 14])
+    ax.set_ylabel("exact (of 14 trained nets)", color=t["muted"], fontsize=8.5)
+    lg = ax.legend(frameon=False, fontsize=7.5, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2)
+    for txt in lg.get_texts():
+        txt.set_color(t["ink2"])
+    title(fig, t, "Models recognize the function in trained weights but cannot write it",
+          "Same 14 trained nets. Picking uses the weights: the score falls when the network is hidden.")
+    fig.subplots_adjust(top=0.70, bottom=0.10, left=0.09, right=0.98)
+    fig.savefig(os.path.join(OUT, f"mcq-{mode}.png"), facecolor=t["surface"])
     plt.close(fig)
 
 
@@ -183,3 +249,5 @@ if __name__ == "__main__":
         sparsity(t, mode)
         calibration(t, mode)
         worth(t, mode)
+        frontier(t, mode)
+        mcq(t, mode)
