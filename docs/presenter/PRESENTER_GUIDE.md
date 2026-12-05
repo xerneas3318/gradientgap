@@ -1,6 +1,6 @@
 # GradientGap: presentation script
 
-3 minutes. Demo at http://127.0.0.1:8765/ (start it with `cd ~/projects/frontier/demo && python3 -m http.server 8765 --bind 127.0.0.1`). Cues are in brackets.
+3 minutes. Demo page: `docs/demo/index.html` in the repo. Serve it with `cd docs/demo && python3 -m http.server 8765 --bind 127.0.0.1` and open http://127.0.0.1:8765/. Cues are in brackets.
 
 ---
 
@@ -15,10 +15,6 @@ So here's one rule, built three different ways. The one on the left was wired by
 **[Live comparison, Sonnet is selected]**
 
 We give the model nothing but the weights, no tools, and ask it to write down the rule. Then we check its answer against every one of the 1,024 possible inputs. Here's what Sonnet did. On the hand-built version it got the rule exactly right, and it said it was 90 percent sure. On the trained version, which computes the same rule and is the same size, it got it wrong, and it only said it was 12 percent sure. So it knew it was guessing.
-
-**[Optional: delete `x2 and` from the last clause, press Enter]**
-
-And it was actually really close. If I take out this one extra piece, it passes.
 
 **[Section 01]**
 
