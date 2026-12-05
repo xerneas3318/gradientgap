@@ -87,6 +87,9 @@ def grade(task, text):
             r["pass"] = r["acc"] == 1.0 and not r.get("violations")
         elif task["family"] == "discrim":
             r["pass"] = str(ans.get("trained", "")).strip().upper() == task["answer"]
+        elif task["family"] == "mcq":
+            r["choice"] = str(ans.get("choice", "")).strip().upper()[:1]
+            r["pass"] = r["choice"] == task["answer"]
         elif task["family"] == "nearinit":
             from .nearinit import grade_nearinit
             r.update(grade_nearinit(task, ans))
