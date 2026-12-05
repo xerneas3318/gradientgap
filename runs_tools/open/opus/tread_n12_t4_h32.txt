@@ -1,0 +1,96 @@
+$ mkdir -p /tmp/wk && cd /tmp/wk && cat > a.py <<'EOF'
+import json,itertools,sys
+n=json.load(open(sys.argv[1]))
+print([ (len(l['W']),l['act']) for l in n['layers']])
+def f(x):
+    h=list(x)
+    for l in n['layers']:
+        z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(l['W'],l['b'])]
+        h=[max(v,0) if l['act']=='relu' else (1 if v>0 else 0) if l['act']=='step' else v for v in z]
+    return int(h[0]>0.5)
+T={x:f(x) for x in itertools.product([0,1],repeat=12)}
+print(sum(T.values()))
+# relevant vars
+for i in range(12):
+    print(i, sum(T[x]!=T[x[:i]+(1-x[i],)+x[i+1:]] for x in T))
+import pickle;pickle.dump(T,open('T.pkl','wb'))
+EOF
+python3 -I a.py "$OLDPWD/net.json"
+
+$ cd /tmp/wk && cat > b.py <<'EOF'
+import pickle,itertools
+from sympy import symbols
+from sympy.logic import SOPform
+T=pickle.load(open('T.pkl','rb'))
+V=[1,2,3,4,5,6,8,9,10]
+S=symbols(['x%d'%i for i in V])
+m=set()
+for x,v in T.items():
+    if v: m.add(tuple(x[i] for i in V))
+e=SOPform(S,[list(t) for t in m]);print(e)
+EOF
+python3 -I b.py
+
+$ cd /tmp/wk && cat > c.py <<'EOF'
+import pickle
+T=pickle.load(open('T.pkl','rb'))
+V=[1,2,3,4,5,6,8,9,10]
+def g(d):
+    return {k:v for k,v in T.items() if all(k[i]==b for i,b in d.items())}
+for a in (0,1):
+  s=g({1:a})
+  print('x1=',a,sum(s.values()),len(s))
+  for i in V:
+    if i==1: continue
+    print(' ',i,sum(s[x]!=s[x[:i]+(1-x[i],)+x[i+1:]] for x in s))
+EOF
+python3 -I c.py
+
+$ cd /tmp/wk && cat > d.py <<'EOF'
+import pickle,itertools
+T=pickle.load(open('T.pkl','rb'))
+def tab(a,vs):
+    out={}
+    for bits in itertools.product([0,1],repeat=len(vs)):
+        x=[0]*12;x[1]=a
+        for i,b in zip(vs,bits):x[i]=b
+        out[bits]=T[tuple(x)]
+    return out
+def primes(vs,t):
+    n=len(vs);on=[k for k,v in t.items() if v]
+    # implicants as tuples with None
+    imps=[]
+    for c in itertools.product([0,1,None],repeat=n):
+        ok=all(t[k] for k in itertools.product(*[[0,1] if ci is None else [ci] for ci in c]))
+        if ok: imps.append(c)
+    pr=[c for c in imps if not any(d!=c and all(dc is None or dc==cc for dc,cc in zip(d,c)) for d in imps)]
+    for c in pr: print(' & '.join(('' if b else '~')+'x%d'%v for v,b in zip(vs,c) if b is not None))
+print('x1=0');primes([3,6,8,9,10],tab(0,[3,6,8,9,10]))
+print('x1=1');primes([2,3,4,5,8,10],tab(1,[2,3,4,5,8,10]))
+EOF
+python3 -I d.py
+
+$ cd /tmp/wk && cat > e.py <<'EOF'
+import pickle
+T=pickle.load(open('T.pkl','rb'))
+E="(not x3 and x8 and x10) or (not x1 and x6 and x9) or (x1 and x2 and x3) or (x1 and x4 and not x5)"
+print(all(eval(E,{f'x{i}':bool(k[i]) for i in range(12)})==bool(v) for k,v in T.items()))
+EOF
+python3 -I e.py
+
+=== FINAL ===
+The network computes the expression below. I ran it on all 4,096 inputs and the expression matches its output on every one.
+
+**How I got there:**
+- The network has one hidden layer of 32 ReLU units and a single linear output.
+- Inputs x0, x7 and x11 never change the output, so they play no part.
+- x1 acts as a selector:
+  - **When x1 = 1:** the output is `(x2 and x3) or (x4 and not x5) or (not x3 and x8 and x10)`.
+  - **When x1 = 0:** the output is `(x6 and x9) or (not x3 and x8 and x10)`.
+- The term `(not x3 and x8 and x10)` appears in both cases, so I combined the two cases into one expression.
+
+```json
+{"expr": "(not x3 and x8 and x10) or (not x1 and x6 and x9) or (x1 and x2 and x3) or (x1 and x4 and not x5)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

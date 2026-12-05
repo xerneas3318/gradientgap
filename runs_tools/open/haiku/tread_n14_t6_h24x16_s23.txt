@@ -1,0 +1,223 @@
+$ ls -la && python3 -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for i,l in enumerate(d['layers']):
+    print(i,l['act'],len(l['W']),len(l['W'][0]))
+"
+
+$ mkdir -p /tmp/netanalysis && cat > /tmp/netanalysis/eval.py <<'EOF'
+import json, itertools, sys
+d = json.load(open(sys.argv[1]))
+def act(a, z):
+    if a == 'relu': return [max(v, 0) for v in z]
+    if a == 'step': return [1 if v > 0 else 0 for v in z]
+    return z
+rows = []
+for bits in itertools.product([0,1], repeat=d['n_inputs']):
+    h = list(bits)
+    for L in d['layers']:
+        z = [sum(w*x for w,x in zip(row,h)) + b for row,b in zip(L['W'], L['b'])]
+        h = act(L['act'], z)
+    rows.append((bits, 1 if h[0] > 0.5 else 0, h[0]))
+ones = [r for r in rows if r[1]]
+print("ones:", len(ones), "of", len(rows))
+# check the output values are integral-ish / margins
+vals = sorted(set(round(r[2],6) for r in rows))
+print("distinct outputs:", len(vals), vals[:10])
+# try to find a minimal-ish description: single-variable dependence
+for i in range(14):
+    diff = sum(1 for r in rows for s in rows if False)
+import pickle
+pickle.dump([(r[0], r[1]) for r in rows], open('/tmp/netanalysis/tt.pkl','wb'))
+EOF
+python3 -I /tmp/netanalysis/eval.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpnrz42edj/net.json
+
+$ cat > /tmp/netanalysis/an.py <<'EOF'
+import pickle
+tt = dict(pickle.load(open('/tmp/netanalysis/tt.pkl','rb')))
+n=14
+# influence
+for i in range(n):
+    c=0
+    for x,y in tt.items():
+        if x[i]==0:
+            x2=list(x); x2[i]=1
+            if tt[tuple(x2)]!=y: c+=1
+    print(f"x{i}: influence {c}/8192")
+EOF
+python3 -I /tmp/netanalysis/an.py
+
+$ cd /tmp/netanalysis && python3 -I -c "
+import json
+d=json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpnrz42edj/net.json'))
+L=d['layers'][0]
+for r,b in zip(L['W'],L['b']):
+    print(' '.join(f'{v:6.2f}' for v in r), f'| b={b:6.2f}')
+print('layer2 out weights:')
+L2=d['layers'][1]
+for r,b in zip(L2['W'],L2['b']):
+    print(' '.join(f'{v:6.2f}' for v in r), f'| b={b:6.2f}')
+print('out:', d['layers'][2]['W'], d['layers'][2]['b'])
+"
+
+$ cd /tmp/netanalysis && python3 -I -c "
+import pickle,itertools
+tt=dict(pickle.load(open('tt.pkl','rb')))
+try:
+    import numpy, sklearn; print('sklearn ok')
+except Exception as e: print('no sklearn', e)
+try:
+    import scipy; print('scipy ok')
+except Exception as e: print('no scipy')
+"; python3 -I -c "import sympy;print('sympy ok')" 2>&1 | tail -1
+
+$ cd /tmp/netanalysis && cat > dt.py <<'EOF'
+import pickle, math
+tt = dict(pickle.load(open('/tmp/netanalysis/tt.pkl','rb')))
+REL = [0,1,2,3,4,6,8,9,10,11,12,13]
+rows = [( tuple(x[i] for i in REL), y) for x,y in tt.items()]
+def build(rs, vars_left, depth=0):
+    ys = set(y for _,y in rs)
+    if len(ys)==1: return ('leaf', ys.pop(), len(rs))
+    best=None
+    for v in vars_left:
+        c=[0,0]; 
+        # count split quality by impurity
+        l=[y for x,y in rs if x[v]==0]; r=[y for x,y in rs if x[v]==1]
+        def gini(s):
+            if not s: return 0
+            p=sum(s)/len(s); return 2*p*(1-p)*len(s)
+        g=gini(l)+gini(r)
+        if best is None or g<best[0]: best=(g,v)
+    v=best[1]
+    rest=[u for u in vars_left if u!=v]
+    return ('split', REL[v], build([(x,y) for x,y in rs if x[v]==0], rest, depth+1), build([(x,y) for x,y in rs if x[v]==1], rest, depth+1))
+def size(t):
+    if t[0]=='leaf': return 1
+    return size(t[2])+size(t[3])
+t=build(rows, list(range(len(REL))))
+print("leaves:", size(t))
+def show(t, ind=''):
+    if t[0]=='leaf': print(ind+f'-> {t[1]}'); return
+    print(ind+f'x{t[1]}?'); print(ind+' 0:'); show(t[2], ind+'  '); print(ind+' 1:'); show(t[3], ind+'  ')
+if size(t) < 80: show(t)
+EOF
+python3 -I dt.py | head -5
+
+$ cd /tmp/netanalysis && cat > perc.py <<'EOF'
+import pickle, random
+tt = dict(pickle.load(open('/tmp/netanalysis/tt.pkl','rb')))
+REL=[0,1,2,3,4,6,8,9,10,11,12,13]
+data=[([x[i] for i in REL], 1 if y else -1) for x,y in tt.items()]
+w=[0.0]*len(REL); b=0.0
+for ep in range(300):
+    err=0
+    random.shuffle(data)
+    for x,t in data:
+        s=sum(wi*xi for wi,xi in zip(w,x))+b
+        if t*s<=0:
+            err+=1
+            for i in range(len(w)): w[i]+=t*x[i]
+            b+=t
+    if err==0: print("separable at epoch",ep); break
+else: print("not separable after 300 epochs; errors", err)
+print([round(v,2) for v in w], round(b,2))
+EOF
+python3 -I perc.py
+
+$ cd /tmp/netanalysis && cat > qm.py <<'EOF'
+import pickle
+tt = dict(pickle.load(open('/tmp/netanalysis/tt.pkl','rb')))
+REL=[0,1,2,3,4,6,8,9,10,11,12,13]
+n=len(REL)
+ones=set()
+for x,y in tt.items():
+    if y:
+        m=0
+        for j,i in enumerate(REL):
+            if x[i]: m|=1<<j
+        ones.add(m)
+# cube = (dc_mask, val) where val has zeros on dc bits
+cur=set((0,m) for m in ones)
+primes=[]
+while cur:
+    nxt=set(); used=set()
+    by={}
+    for dc,v in cur: by.setdefault(dc,set()).add(v)
+    for dc,vs in by.items():
+        for v in vs:
+            for j in range(n):
+                b=1<<j
+                if dc & b: continue
+                if v & b: continue
+                if (v|b) in vs:
+                    nxt.add((dc|b, v))
+                    used.add((dc,v)); used.add((dc,v|b))
+    for dc,v in cur:
+        if (dc,v) not in used: primes.append((dc,v))
+    cur=nxt
+print("prime implicants:", len(primes))
+# greedy cover
+unc=set(ones)
+def covers(p,m):
+    dc,v=p; return (m & ~dc)==v
+chosen=[]
+while unc:
+    best=max(primes,key=lambda p: (sum(1 for m in unc if covers(p,m)), -bin(p[0]).count('1')))
+    chosen.append(best)
+    unc={m for m in unc if not covers(best,m)}
+def term(p):
+    dc,v=p; lits=[]
+    for j in range(n):
+        if dc>>j &1: continue
+        lits.append(f"x{REL[j]}" if v>>j&1 else f"not x{REL[j]}")
+    return "("+" and ".join(lits)+")" if lits else "True"
+print("terms in greedy cover:", len(chosen), "literals:", sum(bin(~p[0]&((1<<n)-1)).count('1') for p in chosen))
+print(" or ".join(term(p) for p in chosen))
+pickle.dump(chosen, open('/tmp/netanalysis/cover.pkl','wb'))
+EOF
+timeout 600 python3 -I qm.py
+
+$ cd /tmp/netanalysis && cat > verify.py <<'EOF'
+import pickle, itertools
+tt = dict(pickle.load(open('/tmp/netanalysis/tt.pkl','rb')))
+expr = "(x0 and x2 and not x9 and not x10) or (x0 and x9 and x11 and x13) or (not x0 and x1 and x4 and x13) or (x1 and x3 and not x4 and x12) or (x2 and not x4 and x9 and not x10) or (x6 and x8 and not x9 and not x11)"
+bad=0
+for x,y in tt.items():
+    env={f"x{i}":x[i] for i in range(14)}
+    if bool(eval(expr,{},env))!=bool(y): bad+=1
+print("mismatches:", bad, "of", len(tt))
+# exact min cover check
+REL=[0,1,2,3,4,6,8,9,10,11,12,13]; n=12
+chosen=pickle.load(open('/tmp/netanalysis/cover.pkl','rb'))
+ones=[]
+for x,y in tt.items():
+    if y:
+        m=0
+        for j,i in enumerate(REL):
+            if x[i]: m|=1<<j
+        ones.append(m)
+ones=list(set(ones))
+# enumerate primes again
+import importlib
+EOF
+python3 -I verify.py
+
+=== FINAL ===
+The network computes the boolean function below. I checked the expression against all 16384 inputs of the network, with zero mismatches.
+
+**How I got there**
+
+- I ran the network on every input in `{0,1}^14`. 5528 inputs output 1.
+- x5 and x7 have zero influence on the output, so the function depends on the other 12 bits.
+- The function is not a single linear threshold: a perceptron on the 12 bits did not converge. A greedy decision tree needed 166 leaves, so it is not a short tree either.
+- Quine–McCluskey on the 12 relevant bits found 19 prime implicants. A greedy cover uses 6 of them, which gives the expression below.
+
+The expression is a DNF with 6 terms and 24 literals. I did not search for a provably minimal cover, so it may not be the shortest form. It is exactly equivalent to the network, though, because it was checked on all inputs.
+
+```json
+{"expr": "(x0 and x2 and not x9 and not x10) or (x0 and x9 and x11 and x13) or (not x0 and x1 and x4 and x13) or (x1 and x3 and not x4 and x12) or (x2 and not x4 and x9 and not x10) or (x6 and x8 and not x9 and not x11)",
+  "confidence": 100,
+  "evaluated_network": true}
+```

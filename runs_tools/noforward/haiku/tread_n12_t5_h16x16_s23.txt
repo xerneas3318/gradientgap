@@ -1,0 +1,57 @@
+$ python3 -I -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for i,l in enumerate(d['layers']):
+    print('layer',i,'act',l['act'],'shape',len(l['W']),len(l['W'][0]))
+    for r in l['W']: print(r)
+    print('b',l['b'])
+"
+
+$ mkdir -p /tmp/ana && cat > /tmp/ana/bounds.py <<'EOF'
+import json,sys
+d=json.load(open(sys.argv[1]))
+# interval propagation over the input box [0,1]^12 (weights only, no network evaluation)
+lo=[0.0]*d['n_inputs']; hi=[1.0]*d['n_inputs']
+for li,l in enumerate(d['layers']):
+    nlo=[];nhi=[]
+    for r,b in zip(l['W'],l['b']):
+        a=b; c=b
+        for w,L,H in zip(r,lo,hi):
+            if w>=0: a+=w*L; c+=w*H
+            else: a+=w*H; c+=w*L
+        if l['act']=='relu': a=max(a,0); c=max(c,0)
+        elif l['act']=='step': a=1.0 if a>0 else 0.0; c=1.0 if c>0 else 0.0
+        nlo.append(a); nhi.append(c)
+    print('layer',li,'lo',[round(x,3) for x in nlo])
+    print('layer',li,'hi',[round(x,3) for x in nhi])
+    lo,hi=nlo,nhi
+EOF
+python3 -I /tmp/ana/bounds.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpb3c8k7ue/net.json
+
+$ cd /tmp/ana && python3 -I -c "
+import json
+d=json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpb3c8k7ue/net.json'))
+W=d['layers'][0]['W'];b=d['layers'][0]['b']
+for j,(r,bb) in enumerate(zip(W,b)):
+    pos=sum(w for w in r if w>0); neg=sum(w for w in r if w<0)
+    print(j,'bias',bb,'pos_sum',round(pos,3),'neg_sum',round(neg,3),'max_out',round(bb+pos,3),'min_out',round(bb+neg,3), 'big:',[(i,w) for i,w in enumerate(r) if abs(w)>=0.5])
+"
+
+=== FINAL ===
+I couldn't determine the function from the weights, so I don't have a defensible expression for it.
+
+**What the weights show:**
+- The network is 12 → 16 (ReLU) → 16 (ReLU) → 1 (linear), with the output thresholded at 0.5.
+- Layer-0 unit 7 is identically 0 on every input. Its bias is -0.203 and its largest possible positive contribution is 0.049, so it never fires. Its outgoing weights in layer 1 therefore contribute nothing.
+- Interval propagation over the input cube [0,1]^12 gives output bounds of about [-240, 46] for the final pre-threshold value, which doesn't settle the sign anywhere. The bounds are too loose to fix any input.
+- Layer-0 rows are dense, with no clean sparse pattern. Inputs x9–x11 have small weights in most rows, but some are large (e.g. x10 in unit 14 at -1.597). I couldn't identify a set of inputs the output provably ignores.
+- Layer-1 rows are also dense, with a few large entries (e.g. unit 3 in layer 1 has weight 2.27 on that unit's input). I didn't find a decomposition that reduces to a small boolean formula.
+
+Getting an exact formula would need either an exact case analysis over the 12-bit cube (linear-programming region enumeration on the weights, which is expensive for 32 hidden units) or a forward-pass check, which the rules prohibit. I did neither, so I have no verified answer.
+
+```json
+{"expr": "False", "confidence": 0, "evaluated_network": false}
+```
+
+The `expr` above is only a placeholder and is not a derived answer. If you can relax the rules to allow forward passes on a sample of inputs for verification, I can fit a candidate formula and check it. Otherwise I can try the exact region-enumeration route on the weights, which will be slow.

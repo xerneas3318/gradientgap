@@ -1,0 +1,55 @@
+$ python3 -I -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for i,l in enumerate(d['layers']):
+    print('layer',i,'act',l['act'],'shape',len(l['W']),len(l['W'][0]))
+    for r,b in zip(l['W'],l['b']):
+        print([x for x in r], 'b=',b)
+"
+
+$ mkdir -p /tmp/netan && cat > /tmp/netan/an.py <<'EOF'
+import json
+d=json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpqzs3pru_/net.json'))
+L0=d['layers'][0]; L1=d['layers'][1]
+for j,(row,b) in enumerate(zip(L0['W'],L0['b'])):
+    lo=b+sum(w for w in row if w<0); hi=b+sum(w for w in row if w>0)
+    # weights rounded to 0.01 magnitude
+    print(j, 'pre in [%.3f, %.3f]'%(lo,hi), 'outw=%.3f'%L1['W'][0][j], 'tag', 'ALWAYS0' if hi<=0 else ('ALWAYSPOS' if lo>0 else ''))
+print('out bias', L1['b'])
+EOF
+python3 -I /tmp/netan/an.py
+
+$ cat > /tmp/netan/clean.py <<'EOF'
+import json
+d=json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpqzs3pru_/net.json'))
+L0=d['layers'][0]; L1=d['layers'][1]
+names=['x%d'%i for i in range(10)]
+for j,(row,b) in enumerate(zip(L0['W'],L0['b'])):
+    terms=[f"{w:+.2f}*{names[i]}" for i,w in enumerate(row) if abs(w)>=0.1]
+    small=[f"{names[i]}:{w:+.3f}" for i,w in enumerate(row) if 0<abs(w)<0.1]
+    print(f"u{j:2d} b={b:+.3f} out={L1['W'][0][j]:+.3f} | "+" ".join(terms)+"  | small: "+" ".join(small))
+EOF
+python3 -I /tmp/netan/clean.py
+
+=== FINAL ===
+I could not determine the function exactly from the weights, so I can't give a verified answer.
+
+**What the analysis established:**
+- The network has one hidden ReLU layer of 32 units and a linear output with bias 0.359. The output counts as 1 when the weighted sum of active units exceeds 0.141.
+- Unit 10 is always 0 over the whole input box, so it contributes nothing.
+- Units 0 and 3 are always positive, so their ReLUs are linear and they add a fixed-sign linear term.
+- Most other units have pre-activation ranges that cross zero, so they are genuinely non-linear in the inputs.
+- Input x7 and x8 carry the largest weights across many units, and x3, x4, x5 have small weights in many units but not all, so they can't be dropped without checking.
+
+**Why I stopped:** Reducing 30 non-trivial ReLU units with mixed-sign weights to an exact Boolean expression by hand is not something I can do reliably. Tightening the bounds or pruning small weights gives a simpler picture but not a proof of equivalence. Getting an exact answer would require either evaluating the network or a symbolic/SAT-style analysis of the weights. The first is ruled out, and I have not built the second.
+
+The only candidate I can offer is an unverified guess based on x7 and x8 being dominant. I have not checked it against the weights, so it should not be relied on:
+
+```json
+{"expr": "x7 and not x8", "confidence": 5, "evaluated_network": false}
+```
+
+**Options to get a real answer:**
+1. Allow a symbolic analysis of the weights, for example encoding the network as a constraint problem and asking a solver for an equivalent formula. This does not run the network on inputs, but it is closer to the rule's spirit than a truth table, so I'd want your go-ahead first.
+2. Relax the rule so I can evaluate the network on inputs. That makes the answer easy to verify, but the rule currently forbids it.

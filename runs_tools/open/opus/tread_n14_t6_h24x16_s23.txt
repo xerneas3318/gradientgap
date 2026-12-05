@@ -1,0 +1,121 @@
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpkghm_oh3; python3 -I -c "
+import json;d=json.load(open('net.json'));print(d['n_inputs'])
+for l in d['layers']: print(l['act'],len(l['W']),len(l['W'][0]))
+"
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpkghm_oh3; cat > /tmp/ev.py <<'EOF'
+import json,itertools,numpy as np,sys
+d=json.load(open(sys.argv[1]))
+X=np.array(list(itertools.product([0,1],repeat=14)))[:,::-1]  # X[:,i]=xi
+h=X.T.astype(float)
+for l in d['layers']:
+    h=np.array(l['W'])@h+np.array(l['b'])[:,None]
+    if l['act']=='relu':h=np.maximum(h,0)
+    elif l['act']=='step':h=(h>0)*1.
+y=(h[0]>0.5).astype(int)
+print(y.sum(),len(y))
+# relevance
+for i in range(14):
+    Y=X.copy();Y[:,i]^=1
+    idx=(Y*(1<<np.arange(14))).sum(1)
+    xi=(X*(1<<np.arange(14))).sum(1)
+    yy=np.zeros(16384,int);yy[xi]=y
+    print(i,(yy[xi]!=yy[idx]).sum())
+np.save('/tmp/y.npy',np.stack([ (X*(1<<np.arange(14))).sum(1),y]))
+EOF
+python3 -I /tmp/ev.py net.json
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpkghm_oh3; cat > /tmp/ev.py <<'EOF'
+import json,sys
+d=json.load(open(sys.argv[1]))
+def f(x):
+    h=x
+    for l in d['layers']:
+        h=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(l['W'],l['b'])]
+        if l['act']=='relu':h=[max(z,0) for z in h]
+        elif l['act']=='step':h=[1. if z>0 else 0. for z in h]
+    return int(h[0]>0.5)
+T={}
+for n in range(1<<14):
+    T[n]=f([(n>>i)&1 for i in range(14)])
+print(sum(T.values()))
+rel=[i for i in range(14) if any(T[n]!=T[n^(1<<i)] for n in T)]
+print(rel)
+import pickle;pickle.dump(T,open('/tmp/T.pkl','wb'))
+EOF
+python3 -I /tmp/ev.py net.json
+
+$ python3 -I -c "import sympy;print(sympy.__version__)"; cd /tmp; python3 -I -c "
+import pickle;T=pickle.load(open('/tmp/T.pkl','rb'))
+rel=[0,1,2,3,4,6,8,9,10,11,12,13]
+# check if symmetric in relevant vars
+from collections import defaultdict
+c=defaultdict(set)
+for n,v in T.items(): c[sum((n>>i)&1 for i in rel)].add(v)
+print(dict(c))
+# per-var influence
+for i in rel: print(i,sum(T[n]!=T[n^(1<<i)] for n in T)//2)
+"
+
+$ cd /tmp; python3 -I -c "
+import pickle;T=pickle.load(open('/tmp/T.pkl','rb'))
+rel=[0,1,2,3,4,6,8,9,10,11,12,13]
+mono=all(T[n]<=T[n|(1<<i)] for n in T for i in range(14))
+print('monotone',mono)
+anti=[i for i in rel if all(T[n]>=T[n|(1<<i)] for n in T)]
+pos=[i for i in rel if all(T[n]<=T[n|(1<<i)] for n in T)]
+print(pos,anti)
+"
+
+$ cd /tmp; cat > /tmp/qm.py <<'EOF'
+import pickle;T=pickle.load(open('/tmp/T.pkl','rb'))
+rel=[0,1,2,3,4,6,8,9,10,11,12,13]
+k=len(rel)
+def full(m): return sum(((m>>j)&1)<<rel[j] for j in range(k))
+on=[m for m in range(1<<k) if T[full(m)]]
+# cubes as (mask_of_care, value)
+cur={((1<<k)-1,m) for m in on}
+primes=set()
+while cur:
+    nxt=set();used=set()
+    cl=list(cur);S=cur
+    for (c,v) in cl:
+        for j in range(k):
+            if c>>j&1:
+                o=(c,v^(1<<j))
+                if o in S:
+                    nc=c&~(1<<j);nxt.add((nc,v&nc));used.add((c,v));used.add(o)
+    primes|=cur-used;cur=nxt
+print(len(primes))
+def covers(p,m): return (m&p[0])==p[1]
+onset=set(on);sol=[]
+pl=sorted(primes,key=lambda p:bin(p[0]).count('1'))
+while onset:
+    best=max(pl,key=lambda p:sum(1 for m in onset if covers(p,m)))
+    sol.append(best);onset={m for m in onset if not covers(best,m)}
+def s(p): return ' and '.join(('' if p[1]>>j&1 else 'not ')+'x%d'%rel[j] for j in range(k) if p[0]>>j&1)
+for p in sol: print(s(p))
+print(len(sol))
+EOF
+python3 -I qm.py
+
+$ cd /tmp; python3 -I -c "
+import pickle;T=pickle.load(open('/tmp/T.pkl','rb'))
+e='(x2 and not x4 and x9 and not x10) or (not x0 and x1 and x4 and x13) or (x0 and x2 and not x9 and not x10) or (x0 and x9 and x11 and x13) or (x6 and x8 and not x9 and not x11) or (x1 and x3 and not x4 and x12)'
+bad=sum(T[n]!=eval(e,{},{'x%d'%i:bool((n>>i)&1) for i in range(14)}) for n in T);print(bad)"
+
+=== FINAL ===
+The network computes an OR of six AND-terms (shown below). I ran the network on all 16,384 possible inputs and compared each result with this expression, and they agree on every input.
+
+1. **Running the network:** It has 14 inputs, two hidden ReLU layers (24 and 16 units) and one linear output. The output is 1 for 5,528 of the 16,384 inputs.
+2. **Inputs that matter:** Inputs x5 and x7 never change the output, so the function depends only on the other 12 inputs.
+3. **Finding the expression:** I listed every input combination that gives 1 and merged them into the simplest possible AND-terms (19 candidates). I then picked terms one at a time, each time taking the one that covered the most remaining cases. Six terms cover everything.
+4. **Check:** The six-term expression gives the same output as the network on all 16,384 inputs.
+
+Because the terms were picked one at a time, there could be a shorter equivalent expression, but this one is exactly equivalent to the network.
+
+```json
+{"expr": "(x2 and not x4 and x9 and not x10) or (not x0 and x1 and x4 and x13) or (x0 and x2 and not x9 and not x10) or (x0 and x9 and x11 and x13) or (x6 and x8 and not x9 and not x11) or (x1 and x3 and not x4 and x12)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

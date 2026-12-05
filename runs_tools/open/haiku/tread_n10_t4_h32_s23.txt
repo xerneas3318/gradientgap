@@ -1,0 +1,106 @@
+$ ls -la && python3 -I -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for i,L in enumerate(d['layers']):
+    print(i,L['act'],len(L['W']),len(L['W'][0]))
+    print(' W',L['W'])
+    print(' b',L['b'])
+"
+
+$ mkdir -p /tmp/neteval && cat > /tmp/neteval/eval.py <<'EOF'
+import json, itertools, sys
+d = json.load(open(sys.argv[1]))
+def run(x):
+    h = list(x)
+    for L in d['layers']:
+        out = []
+        for row, b in zip(L['W'], L['b']):
+            z = sum(w*v for w, v in zip(row, h)) + b
+            if L['act'] == 'relu': z = max(z, 0.0)
+            elif L['act'] == 'step': z = 1.0 if z > 0 else 0.0
+            out.append(z)
+        h = out
+    return 1 if h[0] > 0.5 else 0
+table = {}
+for bits in itertools.product([0,1], repeat=10):
+    table[bits] = run(bits)
+ones = [b for b,v in table.items() if v]
+print("ones:", len(ones))
+# sensitivity / dependence per variable
+for i in range(10):
+    diff = sum(1 for b in table if table[b] != table[tuple(b[j] if j!=i else 1-b[i] for j in range(10))])
+    print("x%d flips output on %d inputs" % (i, diff))
+# print minterms if few
+if len(ones) <= 40:
+    for b in ones: print(''.join(map(str,b)))
+EOF
+python3 -I /tmp/neteval/eval.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp0xh88mxh/net.json
+
+$ cat > /tmp/neteval/simp.py <<'EOF'
+import json, itertools, sys
+sys.argv=[sys.argv[0], sys.argv[1]]
+exec(open('/tmp/neteval/eval.py').read().split('ones = ')[0])
+vars_=[0,1,2,3,4,5,6,8]
+mins=[]
+for bits in itertools.product([0,1], repeat=8):
+    full=[0]*10
+    for v,b in zip(vars_,bits): full[v]=b
+    if table[tuple(full)]: mins.append(sum(b<<(7-i) for i,b in enumerate(bits)))
+try:
+    from sympy import symbols
+    from sympy.logic import SOPform
+    from sympy.logic.boolalg import to_cnf
+    X=symbols('x0 x1 x2 x3 x4 x5 x6 x8')
+    dontcare=[]
+    expr=SOPform(list(X), [tuple(int(c) for c in format(m,'08b')) for m in mins])
+    print("SOP:", expr)
+    print("nterms ok")
+except Exception as e:
+    print("sympy err", e)
+EOF
+python3 -I /tmp/neteval/simp.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp0xh88mxh/net.json 2>&1 | head -20; python3 -I -c "import sympy" 2>&1 | tail -1
+
+$ pip install -q sympy 2>&1 | tail -2; python3 -c "import sympy; print(sympy.__version__)"
+
+$ cat > /tmp/neteval/simp2.py <<'EOF'
+import json, itertools, sys
+from sympy import symbols
+from sympy.logic import SOPform, POSform
+exec(open('/tmp/neteval/eval.py').read().split('ones = ')[0])
+vars_=[0,1,2,3,4,5,6,8]
+mins=[];maxs=[]
+for bits in itertools.product([0,1], repeat=8):
+    full=[0]*10
+    for v,b in zip(vars_,bits): full[v]=b
+    (mins if table[tuple(full)] else maxs).append(list(bits))
+X=symbols('x0 x1 x2 x3 x4 x5 x6 x8')
+print("SOP:", SOPform(list(X), mins))
+print("POS-of-zeros (negated):", POSform(list(X), maxs))
+EOF
+python3 -I /tmp/neteval/simp2.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp0xh88mxh/net.json
+
+$ cd /tmp && python3 /tmp/neteval/simp2.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp0xh88mxh/net.json
+
+$ cat > /tmp/neteval/verify.py <<'EOF'
+import itertools, sys
+exec(open('/tmp/neteval/eval.py').read().split('table = ')[0].replace('sys.argv[1]', '"%s"' % sys.argv[1]))
+def f(x0,x1,x2,x3,x4,x5,x6,x7,x8,x9):
+    return (x0 and x1 and x4) or (x0 and x5 and x6) or (x2 and x3 and x4) or (x1 and x8 and not x0)
+bad=0
+for b in itertools.product([0,1],repeat=10):
+    if bool(f(*b)) != bool(run(b)): bad+=1
+print("mismatches:", bad, "of 1024")
+EOF
+cd /tmp && python3 /tmp/neteval/verify.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp0xh88mxh/net.json
+
+=== FINAL ===
+The network computes a 4-term function of x0–x6 and x8, and x7 and x9 have no effect.
+
+The simplified expression matches the network on all 1024 input combinations, with 0 mismatches. Since the check was exhaustive, the equivalence is exact. The residual uncertainty is only in how I read the network's semantics.
+
+```json
+{"expr": "(x0 and x1 and x4) or (x0 and x5 and x6) or (x2 and x3 and x4) or (x1 and x8 and not x0)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

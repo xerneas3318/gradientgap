@@ -1,0 +1,191 @@
+$ cat net.json | head -c 3000; echo; python3 -c "import json;d=json.load(open('net.json'));print(d['n_inputs'],[ (len(l['W']),len(l['W'][0]),l['act']) for l in d['layers']])"
+
+$ mkdir -p /tmp/nn_eval && cat > /tmp/nn_eval/eval.py <<'EOF'
+import json, itertools, sys
+d = json.load(open(sys.argv[1]))
+def run(x):
+    h = list(x)
+    for L in d['layers']:
+        out = []
+        for row, b in zip(L['W'], L['b']):
+            z = sum(w*v for w, v in zip(row, h)) + b
+            a = L['act']
+            if a == 'relu': z = max(z, 0.0)
+            elif a == 'step': z = 1.0 if z > 0 else 0.0
+            out.append(z)
+        h = out
+    return h[0]
+tt = {}
+for bits in itertools.product([0,1], repeat=12):
+    v = run(bits)
+    tt[bits] = 1 if v > 0.5 else 0
+print("ones:", sum(tt.values()))
+print("min margin:", min(abs(run(b)-0.5) for b in itertools.product([0,1],repeat=12)))
+for i in range(12):
+    dep = sum(1 for b in tt if tt[b] != tt[b[:i]+(1-b[i],)+b[i+1:]])
+    print("x%d influence:"%i, dep)
+json.dump({"".join(map(str,k)):v for k,v in tt.items()}, open('/tmp/nn_eval/tt.json','w'))
+EOF
+python3 -I /tmp/nn_eval/eval.py net.json
+
+$ cat > /tmp/nn_eval/minimize.py <<'EOF'
+import json, itertools
+tt = json.load(open('/tmp/nn_eval/tt.json'))
+V = [0,1,2,3,4,6,8,11]
+def f(assign):  # assign: dict var->bit, others 0
+    s = ['0']*12
+    for v,b in assign.items(): s[v]=str(b)
+    return tt["".join(s)]
+# verify irrelevant vars
+for bits in itertools.product([0,1],repeat=8):
+    a = dict(zip(V,bits))
+    vals = {f(a)}
+    for extra in [5,7,9,10]:
+        for e in [0,1]:
+            b=dict(a); b[extra]=e; vals.add(f(b))
+    assert len(vals)==1
+on = [bits for bits in itertools.product([0,1],repeat=8) if f(dict(zip(V,bits)))==1]
+# implicants: cubes with '-' for don't care
+def covers(cube, m): return all(c=='-' or int(c)==b for c,b in zip(cube,m))
+allcubes = [''.join(c) for c in itertools.product('01-',repeat=8)]
+imp = [c for c in allcubes if all(f(dict(zip(V,m)))==1 for m in itertools.product(*[[int(ch)] if ch!='-' else [0,1] for ch in c]))]
+primes = [c for c in imp if not any(d!=c and all(x=='-' or x==y for x,y in zip(c,d)) and d.count('-')>c.count('-') for d in imp)]
+# minimal cover: greedy + exact by size search
+best=None
+for k in range(1,len(primes)+1):
+    for combo in itertools.combinations(primes,k):
+        if all(any(covers(c,m) for c in combo) for m in on):
+            best=combo;break
+    if best: break
+def term(c):
+    lits=[]
+    for ch,v in zip(c,V):
+        if ch=='1': lits.append(f"x{v}")
+        elif ch=='0': lits.append(f"(not x{v})")
+    return "("+" and ".join(lits)+")"
+print("primes:",len(primes),"cover size:",len(best))
+print(" or ".join(term(c) for c in best))
+EOF
+python3 -I /tmp/nn_eval/minimize.py
+
+$ sleep 100; cat /private/tmp/claude-501/-private-var-folders-w7-qh3t-cvx0c7fpdcqvgt7bnxw0000gn-T-tmpdi55wnn1/fcfa9710-0d7f-4fc6-aba7-a28d6d7dbecd/tasks/bad006saq.output
+
+$ cd /tmp/nn_eval && python3 -I -c "
+import json,itertools
+tt=json.load(open('tt.json'));V=[0,1,2,3,4,6,8,11]
+from collections import Counter
+c=Counter();t=Counter()
+for m in itertools.product([0,1],repeat=8):
+    s=['0']*12
+    for v,b in zip(V,m): s[v]=str(b)
+    w=sum(m); t[w]+=1; c[w]+=tt[''.join(s)]
+print([(w,c[w],t[w]) for w in range(9)])
+"
+
+$ until [ -s /private/tmp/claude-501/-private-var-folders-w7-qh3t-cvx0c7fpdcqvgt7bnxw0000gn-T-tmpdi55wnn1/fcfa9710-0d7f-4fc6-aba7-a28d6d7dbecd/tasks/bad006saq.output ]; do sleep 5; done; cat /private/tmp/claude-501/-private-var-folders-w7-qh3t-cvx0c7fpdcqvgt7bnxw0000gn-T-tmpdi55wnn1/fcfa9710-0d7f-4fc6-aba7-a28d6d7dbecd/tasks/bad006saq.output
+
+$ cd /tmp/nn_eval && cat > greedy.py <<'EOF'
+import json, itertools
+tt = json.load(open('/tmp/nn_eval/tt.json'))
+V = [0,1,2,3,4,6,8,11]
+def f(a):
+    s=['0']*12
+    for v,b in zip(V,a): s[v]=str(b)
+    return tt[''.join(s)]
+on=[m for m in itertools.product([0,1],repeat=8) if f(m)]
+def covers(c,m): return all(ch=='-' or int(ch)==b for ch,b in zip(c,m))
+cubes=[''.join(c) for c in itertools.product('01-',repeat=8)]
+def isimp(c):
+    free=[i for i,ch in enumerate(c) if ch=='-']
+    for vals in itertools.product([0,1],repeat=len(free)):
+        m=list(int(ch) if ch!='-' else 0 for ch in c)
+        for i,v in zip(free,vals): m[i]=v
+        if not f(m): return False
+    return True
+imp=[c for c in cubes if isimp(c)]
+primes=[c for c in imp if not any(d!=c and covers(d,[int(x) if x!='-' else 0 for x in c]) is None for d in [])]
+primes=[c for c in imp if not any(d!=c and all(x=='-' or x==y for x,y in zip(c,d)) for d in imp)]
+print("primes",len(primes))
+rem=set(on);chosen=[]
+while rem:
+    best=max(primes,key=lambda c:sum(1 for m in rem if covers(c,m)))
+    chosen.append(best); rem={m for m in rem if not covers(best,m)}
+def term(c):
+    lits=[("x%d"%v if ch=='1' else "(not x%d)"%v) for ch,v in zip(c,V) if ch!='-']
+    return "("+" and ".join(lits)+")"
+expr=" or ".join(term(c) for c in chosen)
+print(expr)
+open('/tmp/nn_eval/expr.txt','w').write(expr)
+EOF
+timeout 100000 python3 -I greedy.py
+
+$ cd /tmp/nn_eval && cat > greedy2.py <<'EOF'
+import json, itertools
+tt = json.load(open('/tmp/nn_eval/tt.json'))
+V = [0,1,2,3,4,6,8,11]
+def f(a):
+    s=['0']*12
+    for v,b in zip(V,a): s[v]=str(b)
+    return tt[''.join(s)]
+on=[m for m in itertools.product([0,1],repeat=8) if f(m)]
+def covers(c,m): return all(ch=='-' or int(ch)==b for ch,b in zip(c,m))
+def isimp(c):
+    free=[i for i,ch in enumerate(c) if ch=='-']
+    for vals in itertools.product([0,1],repeat=len(free)):
+        m=[int(ch) if ch!='-' else 0 for ch in c]
+        for i,v in zip(free,vals): m[i]=v
+        if not f(m): return False
+    return True
+cubes=[''.join(c) for c in itertools.product('01-',repeat=8)]
+imp=[c for c in cubes if isimp(c)]
+# prime: no strictly more general implicant (d covers c as a cube, d != c)
+def more_general(d,c): return d!=c and all(x=='-' or x==y for x,y in zip(d,c))
+primes=[c for c in imp if not any(more_general(d,c) for d in imp)]
+print("primes",len(primes))
+rem=set(on);chosen=[]
+while rem:
+    best=max(primes,key=lambda c:(sum(1 for m in rem if covers(c,m)), c.count('-')))
+    chosen.append(best); rem={m for m in rem if not covers(best,m)}
+def term(c):
+    lits=[("x%d"%v if ch=='1' else "(not x%d)"%v) for ch,v in zip(c,V) if ch!='-']
+    return "("+" and ".join(lits)+")"
+expr=" or ".join(term(c) for c in chosen)
+print("terms",len(chosen))
+print(expr)
+open('/tmp/nn_eval/expr.txt','w').write(expr)
+EOF
+timeout 100000 python3 -I greedy2.py
+
+$ cd /tmp/nn_eval && cat > verify.py <<'EOF'
+import json, itertools, sys
+d = json.load(open(sys.argv[1]))
+expr = open('/tmp/nn_eval/expr.txt').read()
+def run(x):
+    h=list(x)
+    for L in d['layers']:
+        h=[max(sum(w*v for w,v in zip(r,h))+b,0.0) if L['act']=='relu' else sum(w*v for w,v in zip(r,h))+b for r,b in zip(L['W'],L['b'])]
+    return h[0]
+bad=0
+for bits in itertools.product([0,1],repeat=12):
+    x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11=bits
+    net = 1 if run(bits)>0.5 else 0
+    if int(bool(eval(expr)))!=net: bad+=1
+print("mismatches:",bad,"of 4096")
+EOF
+python3 -I verify.py /Users/USER/.claude/../../$(pwd | sed 's#^/##' >/dev/null; echo) 2>/dev/null; python3 -I verify.py "$OLDPWD/net.json" 2>/dev/null || echo "fallback"; ls
+
+$ cd /tmp/nn_eval && ls -l "/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpdi55wnn1/net.json" && python3 -I verify.py "/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpdi55wnn1/net.json"
+
+=== FINAL ===
+The network computes a function of 8 of its 12 inputs. I enumerated all 4096 inputs and checked the expression below against the network's output on every one of them, with zero mismatches.
+
+- **Irrelevant inputs:** x5, x7, x9 and x10 never change the output.
+- **Output:** 2432 of 4096 inputs give 1.
+- **Margin:** the smallest distance of the pre-threshold output from 0.5 is about 4.37, so the thresholding is not borderline.
+- **Form:** the expression is a 7-term DNF from a greedy prime-implicant cover. It is verified equivalent, but I did not prove it is the shortest possible.
+
+```json
+{"expr": "((not x0) and x4 and x11) or (x0 and x1 and x4) or ((not x1) and (not x3) and (not x8)) or (x2 and x3 and (not x6)) or (x1 and (not x3) and x6) or (x1 and x6 and x11) or ((not x3) and x6 and (not x11))",
+  "confidence": 100,
+  "evaluated_network": true}
+```

@@ -1,0 +1,61 @@
+$ mkdir -p /tmp/netanal && cat > /tmp/netanal/an.py << 'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+L1, L2 = d["layers"]
+W, b, v = L1["W"], L1["b"], L2["W"][0]
+c = L2["b"][0]
+print("out bias", c)
+for j,(row,bj) in enumerate(zip(W,b)):
+    pos = sum(x for x in row if x>0); neg = sum(x for x in row if x<0)
+    lo, hi = bj+neg, bj+pos   # interval of pre-activation over x in {0,1}^10
+    tag = "DEAD" if hi<=0 else ("LIN" if lo>=0 else "mixed")
+    print(f"h{j:2d} v={v[j]:+.3f} b={bj:+.3f} lo={lo:+.3f} hi={hi:+.3f} {tag}  " + " ".join(f"{x:+.3f}" for x in row))
+EOF
+python3 -I /tmp/netanal/an.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp8k0qvqm9/net.json
+
+$ cat > /tmp/netanal/cases.py << 'EOF'
+import json, sys, itertools
+d = json.load(open(sys.argv[1]))
+L1, L2 = d["layers"]
+W, b, v = L1["W"], L1["b"], L2["W"][0]
+c = L2["b"][0]
+sel = [0,1,8]
+for vals in itertools.product([0,1], repeat=len(sel)):
+    fixed = dict(zip(sel, vals))
+    print("=== case", fixed)
+    for j,(row,bj) in enumerate(zip(W,b)):
+        bp = bj + sum(row[i] for i,x in fixed.items() if x==1)
+        free = [i for i in range(10) if i not in fixed]
+        pos = sum(row[i] for i in free if row[i]>0); neg = sum(row[i] for i in free if row[i]<0)
+        lo, hi = bp+neg, bp+pos
+        if hi <= 0: st = "DEAD"
+        elif lo >= 0: st = "LIN"
+        else: st = "mix"
+        if st != "DEAD":
+            s = " ".join(f"x{i}:{row[i]:+.2f}" for i in free if abs(row[i])>=0.3)
+            print(f"  h{j:2d} v={v[j]:+.2f} b'={bp:+.2f} [{st}] {s}")
+    print()
+EOF
+python3 -I /tmp/netanal/cases.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp8k0qvqm9/net.json | head -150
+
+=== FINAL ===
+I could not determine this function from the weights with any confidence, so I have no expression I can stand behind.
+
+**What the weights show:**
+- The network is 10 → 32 (ReLU) → 1 (linear), so the output is `0.101 + Σ v_j · relu(w_j·x + b_j)`.
+- Four hidden units are provably dead on every input (h2, h18, and two others flagged DEAD in the interval check), so they contribute nothing.
+- Several hidden units behave like OR-type detectors over x2..x6 (h0, h9, h10, h11, h17), with positive output weights on some of them.
+- Units h21, h22 and h23 carry large negative output weights and fire mainly when x0 = 0 and x8 = 0 (h21 and h22 also need x1 = 1). They look like a strong "push to 0" mechanism.
+- x7 and x9 have small weights in most units, but a few units (h1, h9, h19, h28) have weights of 0.3–0.4 on them, so I can't rule them out as irrelevant.
+
+**What I did not finish:** Turning these units into a single boolean formula needs a case split on the selector variables (x0, x1, x8) and then on x2..x6 for each case. I did the first level of that split and reached only partial pictures. Interval bounds on the weights are too loose to settle the output by themselves. Doing the rest by hand is more than I can verify here, and I did not use forward passes to fill the gap, as the rules require.
+
+**What would settle it:** Finish the case analysis on (x0, x1, x8), simplify each unit in each case to a threshold over x2..x6, then combine the output sum. Each case should reduce to a small boolean condition, and the result can be checked against the weights symbolically.
+
+The guess below is a placeholder with no real support behind it, and I'd rate it as almost certainly not equivalent.
+
+```json
+{"expr": "(x2 or x3 or x4 or x5 or x6) and not x0",
+  "confidence": 3,
+  "evaluated_network": false}
+```

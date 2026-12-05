@@ -1,0 +1,81 @@
+$ cat net.json
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpfyc23yo0; python3 -c "
+import json,numpy as np
+n=json.load(open('net.json'));W=np.array(n['layers'][0]['W']);b=np.array(n['layers'][0]['b']);v=np.array(n['layers'][1]['W'][0])
+np.set_printoptions(precision=2,suppress=True,linewidth=200)
+for i in np.argsort(-abs(v)): print(i,'%.2f'%v[i],'%.2f'%b[i],W[i])
+"
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpfyc23yo0; python3 -c "
+import json,numpy as np,itertools
+n=json.load(open('net.json'));W=np.array(n['layers'][0]['W']);b=np.array(n['layers'][0]['b']);v=np.array(n['layers'][1]['W'][0]);c=n['layers'][1]['b'][0]
+D=[2,3,4,5,6,7,9]
+for x0,x1,x8 in itertools.product([0,1],repeat=3):
+  lin=np.zeros(len(D));const=c;amb=[]
+  for i in range(32):
+    bb=b[i]+W[i,0]*x0+W[i,1]*x1+W[i,8]*x8; w=W[i,D]
+    lo=bb+np.minimum(w,0).sum(); hi=bb+np.maximum(w,0).sum()
+    if hi<=0: continue
+    if lo>=0: lin+=v[i]*w; const+=v[i]*bb
+    else: amb.append((i,round(v[i],2),round(bb,2),np.round(w,2)))
+  print('x0,x1,x8=',x0,x1,x8,'const %.2f'%const,'lin',np.round(lin,2),'namb',len(amb))
+  for a in amb: print('   ',a)
+"
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpfyc23yo0; python3 -c "
+import json,numpy as np,itertools
+n=json.load(open('net.json'));W=np.array(n['layers'][0]['W']);b=np.array(n['layers'][0]['b']);v=np.array(n['layers'][1]['W'][0]);c=n['layers'][1]['b'][0]
+def bound(fix):
+  free=[j for j in range(10) if j not in fix]
+  bb=b+sum(W[:,j]*fix[j] for j in fix)
+  w=W[:,free]; lo=bb+np.minimum(w,0).sum(1); hi=bb+np.maximum(w,0).sum(1)
+  rl=np.maximum(lo,0); rh=np.maximum(hi,0)
+  return c+np.where(v>0,v*rl,v*rh).sum(), c+np.where(v>0,v*rh,v*rl).sum()
+for k in range(1,6):
+  tot=0;res=0
+  for S in itertools.combinations([0,1,2,3,4,5,6,8],k):
+    for vals in itertools.product([0,1],repeat=k):
+      lo,hi=bound(dict(zip(S,vals)))
+      if hi<=0.5 or lo>0.5: print(k,dict(zip(S,vals)),'ON' if lo>0.5 else 'OFF',round(lo,2),round(hi,2))
+" | head -80
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpfyc23yo0; python3 -c "
+import json,numpy as np,math
+n=json.load(open('net.json'));W=np.array(n['layers'][0]['W']);b=np.array(n['layers'][0]['b']);v=np.array(n['layers'][1]['W'][0]);c=n['layers'][1]['b'][0]
+mu=b+W.sum(1)/2; sd=np.sqrt((W**2).sum(1)/4)
+p=np.array([0.5*(1+math.erf(m/s/2**.5)) for m,s in zip(mu,sd)])
+eff=(v*p)@W
+Ey=c+sum(v[i]*(mu[i]*p[i]+sd[i]*math.exp(-(mu[i]/sd[i])**2/2)/math.sqrt(2*math.pi)) for i in range(32))
+print(np.round(eff,2),round(Ey,2))
+"
+
+$ python3 -c "
+import itertools
+w={0:1,1:2,2:1,3:1,4:2,5:1,6:1,8:1}
+V=list(w);terms=[]
+for r in range(1,9):
+  for S in itertools.combinations(V,r):
+    s=sum(w[i] for i in S)
+    if s>=6 and all(s-w[i]<6 for i in S): terms.append(S)
+print(len(terms)); print(' or '.join('('+' and '.join(f'x{i}' for i in S)+')' for S in terms))
+"
+
+=== FINAL ===
+I couldn't work out the exact function from the weights. The expression below is an approximate guess, and it is probably wrong in some cases.
+
+**What the weights show:**
+- **x7 and x9 barely matter.** Their weights are close to zero in almost every hidden unit, so they probably don't affect the output.
+- **The other 8 inputs push the output up overall.** Several hidden units have only positive weights on x2–x6, which looks like a counting circuit. Other units mainly read x0, x1 and x8 and act as gates on that count.
+- **Bounding didn't settle anything.** I fixed up to 5 of the 8 inputs at a time and bounded the output over all values of the rest. None of those cases gave a definite 0 or 1, because the hidden units mix too many inputs.
+- **The guess comes from a linear approximation.** I replaced each ReLU with how often it is likely to be on, assuming random input bits, and read the combined effect of each input. That gave weights of about 8 for x1 and x4, 5 for x8, and 3–4 each for x0, x2, x3, x5 and x6. The approximate threshold works out to about 54% of the total weight.
+
+Rounding that gives a weighted threshold: **x0 + 2·x1 + x2 + x3 + 2·x4 + x5 + x6 + x8 ≥ 6**. The expression below is that rule written out as 46 AND-terms.
+
+Most likely the network computes something messier than a single threshold and this only matches part of it. I didn't run the network on any input.
+
+```json
+{"expr": "(x0 and x1 and x2 and x4) or (x0 and x1 and x3 and x4) or (x0 and x1 and x4 and x5) or (x0 and x1 and x4 and x6) or (x0 and x1 and x4 and x8) or (x1 and x2 and x3 and x4) or (x1 and x2 and x4 and x5) or (x1 and x2 and x4 and x6) or (x1 and x2 and x4 and x8) or (x1 and x3 and x4 and x5) or (x1 and x3 and x4 and x6) or (x1 and x3 and x4 and x8) or (x1 and x4 and x5 and x6) or (x1 and x4 and x5 and x8) or (x1 and x4 and x6 and x8) or (x0 and x1 and x2 and x3 and x5) or (x0 and x1 and x2 and x3 and x6) or (x0 and x1 and x2 and x3 and x8) or (x0 and x1 and x2 and x5 and x6) or (x0 and x1 and x2 and x5 and x8) or (x0 and x1 and x2 and x6 and x8) or (x0 and x1 and x3 and x5 and x6) or (x0 and x1 and x3 and x5 and x8) or (x0 and x1 and x3 and x6 and x8) or (x0 and x1 and x5 and x6 and x8) or (x0 and x2 and x3 and x4 and x5) or (x0 and x2 and x3 and x4 and x6) or (x0 and x2 and x3 and x4 and x8) or (x0 and x2 and x4 and x5 and x6) or (x0 and x2 and x4 and x5 and x8) or (x0 and x2 and x4 and x6 and x8) or (x0 and x3 and x4 and x5 and x6) or (x0 and x3 and x4 and x5 and x8) or (x0 and x3 and x4 and x6 and x8) or (x0 and x4 and x5 and x6 and x8) or (x1 and x2 and x3 and x5 and x6) or (x1 and x2 and x3 and x5 and x8) or (x1 and x2 and x3 and x6 and x8) or (x1 and x2 and x5 and x6 and x8) or (x1 and x3 and x5 and x6 and x8) or (x2 and x3 and x4 and x5 and x6) or (x2 and x3 and x4 and x5 and x8) or (x2 and x3 and x4 and x6 and x8) or (x2 and x4 and x5 and x6 and x8) or (x3 and x4 and x5 and x6 and x8) or (x0 and x2 and x3 and x5 and x6 and x8)",
+ "confidence": 5,
+ "evaluated_network": false}
+```

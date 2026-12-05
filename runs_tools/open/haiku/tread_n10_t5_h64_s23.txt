@@ -1,0 +1,241 @@
+$ cat net.json | head -c 3000; echo; python3 -c "import json;d=json.load(open('net.json'));print(d['n_inputs'],[ (len(l['W']),len(l['W'][0]),l['act']) for l in d['layers']])"
+
+$ cat > /tmp/eval_net.py <<'EOF'
+import json, itertools
+d = json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp8am4eodd/net.json'))
+def run(x):
+    h = list(x)
+    for L in d['layers']:
+        out = []
+        for row, b in zip(L['W'], L['b']):
+            z = sum(w*v for w, v in zip(row, h)) + b
+            if L['act'] == 'relu': z = max(z, 0.0)
+            elif L['act'] == 'step': z = 1.0 if z > 0 else 0.0
+            out.append(z)
+        h = out
+    return h[0]
+tt = {}
+for bits in itertools.product([0,1], repeat=10):
+    tt[bits] = 1 if run(bits) > 0.5 else 0
+print("ones:", sum(tt.values()))
+import pickle; pickle.dump(tt, open('/tmp/tt.pkl','wb'))
+# Print minterms with 1 for small inspection
+for bits, v in list(tt.items())[:0]: pass
+EOF
+python3 -I /tmp/eval_net.py
+
+$ cd /tmp && cat > /tmp/analyze.py <<'EOF'
+import pickle, itertools
+tt = pickle.load(open('/tmp/tt.pkl','rb'))
+n=10
+# influence
+for i in range(n):
+    c=0
+    for b,v in tt.items():
+        b2=list(b); b2[i]^=1
+        if tt[tuple(b2)]!=v: c+=1
+    print("x%d influence %d/1024"%(i,c))
+# parity check
+par=sum(1 for b,v in tt.items() if v==(sum(b)%2))
+print("agree with parity:",par)
+# check linear threshold: try LP-free: check if f = step(w.x - t) via perceptron
+import random
+w=[0.0]*n; t=0.0
+data=list(tt.items())
+for ep in range(2000):
+    err=0
+    for b,v in data:
+        s=sum(wi*xi for wi,xi in zip(w,b))-t
+        p=1 if s>0 else 0
+        if p!=v:
+            err+=1
+            sg=1 if v==1 else -1
+            w=[wi+0.1*sg*xi for wi,xi in zip(w,b)]; t-=0.1*sg
+    if err==0: break
+print("perceptron errors",err, [round(x,2) for x in w], round(t,2))
+EOF
+python3 -I /tmp/analyze.py
+
+$ cd /tmp && cat > /tmp/simp.py <<'EOF'
+import pickle
+tt = pickle.load(open('/tmp/tt.pkl','rb'))
+try:
+    from sympy import symbols
+    from sympy.logic import simplify_logic
+    from sympy.logic.boolalg import SOPform
+except Exception as e:
+    print("no sympy", e); raise SystemExit
+xs = symbols('x0:10')
+mins=[list(b) for b,v in tt.items() if v==1]
+dc=[]
+expr = SOPform(list(xs), [list(b) for b,v in tt.items() if v==1])
+s = simplify_logic(expr, force=True)
+print(s)
+print(len(str(s)))
+EOF
+timeout 300 python3 -I /tmp/simp.py
+
+$ cd /tmp && cat > /tmp/cof.py <<'EOF'
+import pickle, itertools
+tt = pickle.load(open('/tmp/tt.pkl','rb'))
+names=['x%d'%i for i in range(10)]
+# Check which single-variable fixings make f constant
+for i in range(10):
+    for v in (0,1):
+        vals=set(val for b,val in tt.items() if b[i]==v)
+        if len(vals)==1: print("x%d=%d -> constant %s"%(i,v,vals))
+# Find a best decision-tree split greedily and print depth-limited tree
+def build(sub, free, depth):
+    vals=set(sub.values())
+    if len(vals)==1: return str(vals.pop())
+    if depth==0: return None
+    best=None
+    for i in free:
+        score=0
+        for v in (0,1):
+            part={b:val for b,val in sub.items() if b[i]==v}
+            c=sum(part.values()); score+= min(c,len(part)-c)
+        if best is None or score<best[0]: best=(score,i)
+    i=best[1]
+    nf=[j for j in free if j!=i]
+    l=build({b:v for b,v in sub.items() if b[i]==0}, nf, depth-1)
+    r=build({b:v for b,v in sub.items() if b[i]==1}, nf, depth-1)
+    return "(x%d ? %s : %s)"%(i,r,l)
+for d in range(1,12):
+    t=build(tt, list(range(10)), d)
+    if t and 'None' not in t:
+        print("depth",d,"len",len(t)); print(t); break
+EOF
+python3 -I /tmp/cof.py
+
+$ cd /tmp && cat > /tmp/cof2.py <<'EOF'
+import pickle
+tt = pickle.load(open('/tmp/tt.pkl','rb'))
+for i in range(10):
+    for v in (0,1):
+        vals=set(val for b,val in tt.items() if b[i]==v)
+        if len(vals)==1: print("x%d=%d -> constant %s"%(i,v,vals))
+# count of ones by number of set bits
+from collections import Counter
+c=Counter(); tot=Counter()
+for b,v in tt.items():
+    tot[sum(b)]+=1; c[sum(b)]+=v
+print([(k,c[k],tot[k]) for k in sorted(tot)])
+EOF
+python3 -I /tmp/cof2.py
+
+$ mkdir -p /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp8am4eodd/work && cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp8am4eodd/work && cat > ev.py <<'EOF'
+import json, itertools
+d = json.load(open('/private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp8am4eodd/net.json'))
+assert d['n_inputs']==10
+def run(x):
+    h = [float(v) for v in x]
+    for L in d['layers']:
+        out=[]
+        for row,b in zip(L['W'],L['b']):
+            z=sum(w*v for w,v in zip(row,h))+b
+            if L['act']=='relu': z=max(z,0.0)
+            elif L['act']=='step': z=1.0 if z>0 else 0.0
+            out.append(z)
+        h=out
+    return h[0]
+tt={}
+for bits in itertools.product([0,1],repeat=10):
+    tt[bits]=1 if run(bits)>0.5 else 0
+print(len(tt), sum(tt.values()))
+from collections import Counter
+c=Counter(); t=Counter()
+for b,v in tt.items(): t[sum(b)]+=1; c[sum(b)]+=v
+print([(k,c[k],t[k]) for k in sorted(t)])
+for i in range(10):
+    print('x%d'%i, sum(1 for b,v in tt.items() if tt[b]!=tt[tuple(b[j] if j!=i else 1-b[i] for j in range(10))])//2)
+EOF
+python3 -I ev.py
+
+$ cat > qm.py <<'EOF'
+import itertools, json
+exec(open('ev.py').read().split('from collections')[0].replace('print(len(tt), sum(tt.values()))',''))
+rel=[1,2,3,4,5,7,8,9]
+# table over relevant vars, others fixed to 0 (verified irrelevant)
+def f8(bits8):
+    b=[0]*10
+    for k,i in enumerate(rel): b[i]=bits8[k]
+    return tt[tuple(b)]
+ones=[m for m in itertools.product([0,1],repeat=8) if f8(m)]
+# verify irrelevance of x0,x6
+ok=all(tt[b]==f8(tuple(b[i] for i in rel)) for b in tt)
+print("reduction exact:",ok)
+# Quine-McCluskey
+def combine(imps):
+    terms=set(imps); primes=set(); used=set()
+    cur=set(imps)
+    while cur:
+        nxt=set(); marked=set()
+        L=list(cur)
+        for a in L:
+            for b in L:
+                if a<b and False: pass
+        for i,a in enumerate(L):
+            for b in L[i+1:]:
+                diff=[k for k in range(8) if a[k]!=b[k]]
+                if len(diff)==1:
+                    t=list(a); t[diff[0]]='-'; nxt.add(tuple(t))
+                    marked.add(a); marked.add(b)
+        primes |= (cur-marked)
+        cur=nxt
+    return primes
+# use mins over 8 bits as tuples
+minterms=[tuple(m) for m in ones]
+primes=combine(minterms)
+print("primes",len(primes))
+# greedy/exact cover
+cov={p:set(m for m in minterms if all(p[k]=='-' or p[k]==m[k] for k in range(8))) for p in primes}
+rem=set(minterms); chosen=[]
+while rem:
+    p=max(cov,key=lambda p: len(cov[p]&rem))
+    chosen.append(p); rem-=cov[p]
+def term(p):
+    lits=[]
+    for k,c in enumerate(p):
+        if c=='-': continue
+        n='x%d'%rel[k]
+        lits.append(n if c==1 else 'not '+n)
+    return '('+' and '.join(lits)+')' if lits else 'True'
+print(len(chosen), ' or '.join(term(p) for p in chosen))
+EOF
+python3 -I qm.py
+
+$ sed -i '/if a<b and False/d; /for a in L:/,+1d' qm.py && sed -i 's/^        for a in L:$//' qm.py && python3 -I qm.py
+
+$ python3 - <<'EOF'
+src=open('qm.py').read()
+src=src.replace("        for a in L:\n            for b in L:\n                if a<b and False: pass\n","")
+open('qm.py','w').write(src)
+EOF
+python3 -I qm.py
+
+$ cat > check.py <<'EOF'
+import itertools
+exec(open('ev.py').read().split('from collections')[0].replace('print(len(tt), sum(tt.values()))',''))
+def expr(x0,x1,x2,x3,x4,x5,x6,x7,x8,x9):
+    return (x2 and x8 and not x9) or (not x3 and x5 and not x8) or (x1 and x8 and x9) or (not x4 and x5 and x9) or (x1 and not x7 and x9)
+bad=0
+for b,v in tt.items():
+    e=1 if expr(*b) else 0
+    if e!=v: bad+=1
+print("mismatches:",bad,"of",len(tt))
+EOF
+python3 -I check.py
+
+=== FINAL ===
+The network computes the function below. I checked it against all 1024 inputs with zero mismatches, so it is exactly equivalent on the full input space.
+
+The network is 10 inputs, a 64-unit ReLU hidden layer, and a single linear output. Only x1, x2, x3, x4, x5, x7, x8 and x9 affect the output; x0 and x6 have no influence. The expression is a 5-term minimal-style cover found by Quine-McCluskey over those 8 variables, with x0 and x6 left out.
+
+An earlier pass in `/tmp` gave inconsistent counts, so I discarded it and regenerated the truth table in a fresh work directory before doing the analysis above.
+
+```json
+{"expr": "(x2 and x8 and not x9) or (not x3 and x5 and not x8) or (x1 and x8 and x9) or (not x4 and x5 and x9) or (x1 and not x7 and x9)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

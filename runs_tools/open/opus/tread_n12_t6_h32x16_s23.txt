@@ -1,0 +1,80 @@
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp6dkkzb2i; mkdir -p /tmp/s; cat > /tmp/s/a.py <<'E'
+import json,itertools,sys
+n=json.load(open(sys.argv[1]))
+def ev(x):
+    h=list(x)
+    for L in n['layers']:
+        z=[sum(w*v for w,v in zip(r,h))+b for r,b in zip(L['W'],L['b'])]
+        a=L['act']
+        h=[max(v,0) if a=='relu' else (1 if v>0 else 0) if a=='step' else v for v in z]
+    return h[0]>0.5
+N=n['n_inputs']
+T=[x for x in itertools.product([0,1],repeat=N) if ev(x)]
+print(N,len(T))
+for L in n['layers']: print(len(L['W']),L['act'])
+import sympy
+s=sympy.symbols(' '.join(f'x{i}' for i in range(N)))
+print(sympy.SOPform(s,[list(t) for t in T]) if len(T)<=2048 else 'many')
+E
+python3 -I /tmp/s/a.py net.json
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp6dkkzb2i; cat > /tmp/s/b.py <<'E'
+exec(open('/tmp/s/a.py').read().split('import sympy')[0])
+S=set(T)
+for i in range(N):
+    c=sum(1 for x in itertools.product([0,1],repeat=N) if (x in S)!=(tuple(x[:i])+(1-x[i],)+tuple(x[i+1:]) in S))
+    print(i,c)
+E
+python3 -I /tmp/s/b.py net.json
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp6dkkzb2i; cat > /tmp/s/c.py <<'E'
+exec(open('/tmp/s/a.py').read().split('import sympy')[0])
+V=[0,1,2,3,4,6,8,11]
+S=set(T)
+def f(b):
+    x=[0]*12
+    for k,v in zip(V,b): x[v]=k
+    return tuple(x) in S
+pts=list(itertools.product([0,1],repeat=8))
+on={p for p in pts if f(p)}
+# implicants as tuples with 2=dontcare
+imps=[]
+for c in itertools.product([0,1,2],repeat=8):
+    if all(p in on for p in itertools.product(*[[0,1] if v==2 else [v] for v in c])): imps.append(c)
+def sub(a,b): return all(y==2 or x==y for x,y in zip(a,b)) and a!=b
+prime=[c for c in imps if not any(sub(c,d) for d in imps)]
+print(len(prime))
+cov=set();sel=[]
+def pts_of(c): return set(itertools.product(*[[0,1] if v==2 else [v] for v in c]))
+while cov!=on:
+    b=max(prime,key=lambda c:len(pts_of(c)-cov)); sel.append(b); cov|=pts_of(b)
+for c in sel: print(' and '.join(('' if v else 'not ')+f'x{V[i]}' for i,v in enumerate(c) if v!=2))
+E
+python3 -I /tmp/s/c.py net.json
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp6dkkzb2i; sed -i '' 's/x\[v\]=k/x[k]=v/' /tmp/s/c.py; python3 -I /tmp/s/c.py net.json
+
+$ cd /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmp6dkkzb2i; cat > /tmp/s/d.py <<'E'
+exec(open('/tmp/s/a.py').read().split('import sympy')[0])
+e="(not x0 and x4 and x11) or (x0 and x1 and x4) or (not x1 and not x3 and not x8) or (x2 and x3 and not x6) or (x1 and not x3 and x6) or (x1 and x6 and x11) or (not x3 and x6 and not x11)"
+bad=sum(1 for x in itertools.product([0,1],repeat=N) if eval(e,{f'x{i}':bool(x[i]) for i in range(N)})!=ev(x))
+print(bad)
+E
+python3 -I /tmp/s/d.py net.json
+
+=== FINAL ===
+I worked out the function, and the expression below matches the network's output on all 4096 possible inputs.
+
+**How I got it:**
+1. I ran the network (32 relu units, then 16 relu, then 1 linear) on every input. It outputs 1 for 2432 of them.
+2. Flipping x5, x7, x9 or x10 never changes the output, so those bits are unused. The function depends only on x0, x1, x2, x3, x4, x6, x8 and x11.
+3. I built the 256-row truth table over those 8 bits and simplified it with a prime-implicant search and a greedy cover. That gave an OR of seven three-bit terms.
+4. I checked the result against the network on all 4096 inputs and found 0 mismatches.
+
+Because the check covers every input, the expression is exactly equivalent. The greedy step only means it might not be the shortest possible form.
+
+```json
+{"expr": "(not x0 and x4 and x11) or (x0 and x1 and x4) or (not x1 and not x3 and not x8) or (x2 and x3 and not x6) or (x1 and not x3 and x6) or (x1 and x6 and x11) or (not x3 and x6 and not x11)",
+  "confidence": 99,
+  "evaluated_network": true}
+```

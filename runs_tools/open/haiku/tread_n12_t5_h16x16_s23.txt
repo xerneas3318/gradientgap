@@ -1,0 +1,85 @@
+$ ls -la && python3 -c "
+import json
+d=json.load(open('net.json'))
+print('n_inputs',d['n_inputs'])
+for i,l in enumerate(d['layers']):
+    print('layer',i,'act',l['act'],'out',len(l['W']),'in',len(l['W'][0]))
+    print(' W',l['W'])
+    print(' b',l['b'])
+"
+
+$ mkdir -p /tmp/network && cat > /tmp/network/eval.py <<'EOF'
+import json, itertools, sys
+d = json.load(open(sys.argv[1]))
+def run(x):
+    h = list(x)
+    for L in d['layers']:
+        out = []
+        for row, b in zip(L['W'], L['b']):
+            z = sum(w*v for w, v in zip(row, h)) + b
+            if L['act'] == 'relu': z = max(z, 0.0)
+            elif L['act'] == 'step': z = 1.0 if z > 0 else 0.0
+            out.append(z)
+        h = out
+    return 1 if h[0] > 0.5 else 0
+tt = {}
+for bits in itertools.product([0,1], repeat=12):
+    tt[bits] = run(bits)
+ones = [b for b,v in tt.items() if v]
+print("count ones:", len(ones))
+# variable dependence
+for i in range(12):
+    dep = sum(1 for b in tt if b[i]==0 and tt[b]!=tt[b[:i]+(1,)+b[i+1:]])
+    print(f"x{i}: flips={dep}")
+import pickle; pickle.dump(tt, open('/tmp/network/tt.pkl','wb'))
+EOF
+python3 -I /tmp/network/eval.py /private/var/folders/w7/qh3t_cvx0c7fpdcqvgt7bnxw0000gn/T/tmpilz1gsws/net.json
+
+$ cd /tmp/network && python3 -c "import sympy; print(sympy.__version__)" 2>&1; cat > /tmp/network/minim.py <<'EOF'
+import pickle, itertools
+tt = pickle.load(open('/tmp/network/tt.pkl','rb'))
+rel = [0,1,2,3,4,5,6,7,8,10]
+# minterms over relevant vars with x9=x11=0
+mins = []
+for bits in itertools.product([0,1], repeat=10):
+    full = [0]*12
+    for k,i in enumerate(rel): full[i]=bits[k]
+    if tt[tuple(full)]: mins.append(sum(bits[k]<<(9-k) for k in range(10)))
+print(len(mins))
+from sympy import symbols
+from sympy.logic.boolalg import SOPform
+X = symbols('x0:12')
+vs = [X[i] for i in rel]
+expr = SOPform(vs, [ [int(c) for c in format(m,'010b')] for m in mins ])
+print(expr)
+EOF
+timeout 300 python3 -I /tmp/network/minim.py
+
+$ cd /tmp/network && timeout 600 python3 /tmp/network/minim.py
+
+$ cd /tmp/network && cat > verify.py <<'EOF'
+import pickle, itertools
+tt = pickle.load(open('/tmp/network/tt.pkl','rb'))
+bad = 0
+for x in itertools.product([0,1], repeat=12):
+    x0,x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11 = x
+    f = (x0 and x1 and x7 and not x8) or (x0 and x5 and x7 and not x2) or (x1 and x6 and x8 and not x3) or (x10 and x2 and x8 and not x1) or (x1 and x8 and not x4 and not x7)
+    if bool(f) != bool(tt[x]): bad += 1
+print("mismatches:", bad)
+EOF
+python3 verify.py
+
+=== FINAL ===
+The network computes the function below. I checked the expression against the network's output on all 4096 binary inputs, with zero mismatches.
+
+The network ignores x9 and x11, so only x0–x8 and x10 matter. The minimized form has five product terms over those variables:
+
+```python
+(x0 and x1 and x7 and not x8) or (x0 and x5 and x7 and not x2) or (x1 and x6 and x8 and not x3) or (x10 and x2 and x8 and not x1) or (x1 and x8 and not x4 and not x7)
+```
+
+```json
+{"expr": "(x0 and x1 and x7 and not x8) or (x0 and x5 and x7 and not x2) or (x1 and x6 and x8 and not x3) or (x10 and x2 and x8 and not x1) or (x1 and x8 and not x4 and not x7)",
+  "confidence": 99,
+  "evaluated_network": true}
+```
