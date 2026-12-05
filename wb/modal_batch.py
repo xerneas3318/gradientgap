@@ -20,9 +20,13 @@ TASK_FILES = ["data/tasks.jsonl", "data/tasks_trained2_regen_hand.jsonl", "data/
 
 # short name -> (hf repo, sampling params, extra chat kwargs, gpus per container, n containers)
 # prompts are split into chunks, one container per chunk, so long reasoning traces don't starve the KV cache
+# account limit is 10 GPUs total across apps, so max_containers caps each app at 4 GPUs
 MODELS = {
     "gpt-oss-120b": ("openai/gpt-oss-120b", dict(temperature=1.0, top_p=1.0, max_tokens=32768),
                      dict(chat_template_kwargs={"reasoning_effort": "high"}), 2, 1),
+    # high effort ran past 32k tokens on about half the twin/trained prompts, so those get a medium effort rerun
+    "gpt-oss-120b-medium": ("openai/gpt-oss-120b", dict(temperature=1.0, top_p=1.0, max_tokens=32768),
+                            dict(chat_template_kwargs={"reasoning_effort": "medium"}), 2, 1),
     "qwen3-30b-thinking": ("Qwen/Qwen3-30B-A3B-Thinking-2507",
                            dict(temperature=0.6, top_p=0.95, top_k=20, max_tokens=32768), {}, 1, 4),
     "qwen3-30b-instruct": ("Qwen/Qwen3-30B-A3B-Instruct-2507", dict(temperature=0.0, max_tokens=16384), {}, 1, 1),
@@ -51,12 +55,12 @@ def _generate(repo, prompts, sampling, chat_kwargs, tp, idx):
     return {"idx": idx, "texts": texts, "ntok": ntok, "load_s": t1 - t0, "gen_s": time.time() - t1}
 
 
-@app.function(gpu=GPU, volumes={"/cache": vol}, timeout=3600)
+@app.function(gpu=GPU, volumes={"/cache": vol}, timeout=3600, max_containers=4)
 def generate(repo, prompts, sampling, chat_kwargs, tp, idx):
     return _generate(repo, prompts, sampling, chat_kwargs, tp, idx)
 
 
-@app.function(gpu=f"{GPU}:2", volumes={"/cache": vol}, timeout=3600)
+@app.function(gpu=f"{GPU}:2", volumes={"/cache": vol}, timeout=3600, max_containers=2)
 def generate2(repo, prompts, sampling, chat_kwargs, tp, idx):
     return _generate(repo, prompts, sampling, chat_kwargs, tp, idx)
 
