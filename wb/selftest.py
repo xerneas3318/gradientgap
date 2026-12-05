@@ -36,19 +36,28 @@ def answers(t):
     elif f == "attn2":
         good = induction_reference(t["V"], t["T"])
         bad = {"layers": [{k: np.zeros_like(np.array(v)).tolist() for k, v in L.items()} for L in good["layers"]], "Wu": good["Wu"]}
+    elif f == "discrim":
+        good, bad = {"trained": t["answer"]}, {"trained": "B" if t["answer"] == "A" else "A"}
+    elif f == "bignet":
+        from .bignets import reference_answers
+        good, bad = reference_answers(t)
+    else:  # no stored reference (nearinit)
+        return None, None
     return good, bad
 
 
 def main():
-    ok = bad_n = 0
+    ok = bad_n = skip = 0
     for f in sorted(glob.glob("data/tasks*.jsonl")):
         for l in open(f):
             t = json.loads(l)
             g, b = answers(t)
+            if g is None:
+                skip += 1; continue
             rg, rb = grade(t, J(g)), grade(t, J(b))
             if rg["pass"] and not rb["pass"]: ok += 1
             else: bad_n += 1; print("PROBLEM", f, t["id"], rg.get("error"), rb.get("error"))
-    print(f"selftest: {ok} tasks OK (correct passes, wrong fails), {bad_n} problems")
+    print(f"selftest: {ok} tasks OK (correct passes, wrong fails), {bad_n} problems, {skip} skipped (no reference)")
 
 
 if __name__ == "__main__":
