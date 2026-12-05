@@ -229,35 +229,43 @@ def frontier(t, mode):
 
 
 def mcq(t, mode):
-    """Pick the formula from 4 options vs write it, same 14 trained nets."""
-    arms = [("Pick from 4, near-miss decoys", [14, 14, 14], "s1"),
-            ("Pick from 4, network hidden (control)", [6, 8, 7], "s4"),
-            ("Write the formula", [1, 0, 3], "s2")]
-    names = ["Haiku 5.5", "Sonnet 5.5", "Opus 5.5"]
-    fig, ax = base(t, h=3.5)
+    """Pick the true formula from 4 near-miss options vs write it, every model, percent (n differs).
+    Pick: 14 trained nets (symmetric near-miss decoys). Hidden: same options, network removed.
+    Write: Claude 2 samples (28), GPT via Codex 6, GPT-OSS 14."""
+    N = None
+    rows = [("GPT-OSS\n120B", 8 / 14, 2 / 14, 0 / 14), ("GPT-6\nLuna", 13 / 14, N, 0 / 6),
+            ("Haiku\n5.5", 14 / 14, 6 / 14, 1 / 28), ("Sonnet\n5.5", 14 / 14, 8 / 14, 0 / 28),
+            ("Opus\n5.5", 14 / 14, 7 / 14, 5 / 28), ("Fable\n5.2", N, N, 16 / 28),
+            ("GPT-6.2\nSol", 14 / 14, N, 4 / 6), ("GPT-6.2\nAstra", 14 / 14, N, 6 / 6)]
+    arms = [("Pick from 4, near-miss decoys", 1, "s1"), ("Pick from 4, network hidden (control)", 2, "s4"),
+            ("Write the formula", 3, "s2")]
+    fig, ax = base(t, w=9.0, h=3.8)
     w = 0.26
-    for k, (name, vals, col) in enumerate(arms):
-        xs = [i + (k - 1) * (w + 0.01) for i in range(len(names))]
-        b = ax.bar(xs, vals, w, color=t[col], edgecolor=t["surface"], linewidth=1.2, label=name)
-        for rect, v in zip(b, vals):
-            ax.text(rect.get_x() + rect.get_width() / 2, v + 0.3, str(v), ha="center", va="bottom", fontsize=8,
-                    color=t["ink2"])
-    ax.axhline(3.5, color=t["muted"], linewidth=0.8, linestyle=(0, (3, 3)))
-    ax.text(2.55, 3.8, "chance (picking)", color=t["muted"], fontsize=7.5, ha="right")
-    ax.set_xticks(range(len(names)))
-    ax.set_xticklabels(names, color=t["ink2"])
-    ax.set_ylim(0, 16)
-    ax.set_yticks([0, 7, 14])
-    ax.set_ylabel("exact (of 14 trained nets)", color=t["muted"], fontsize=8.5)
-    lg = ax.legend(frameon=False, fontsize=7.5, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2)
+    for k, (name, ci, col) in enumerate(arms):
+        xs = [i + (k - 1) * (w + 0.01) for i in range(len(rows))]
+        vals = [r[ci] for r in rows]
+        ax.bar(xs, [100 * v if v is not None else 0 for v in vals], w, color=t[col], edgecolor=t["surface"],
+               linewidth=1.0, label=name)
+        for x, v in zip(xs, vals):
+            if v is None:
+                ax.text(x, 2, "not run", rotation=90, ha="center", va="bottom", fontsize=6, color=t["muted"])
+            else:
+                ax.text(x, 100 * v + 2, f"{100 * v:.0f}", ha="center", va="bottom", fontsize=6.5, color=t["ink2"])
+    ax.axhline(25, color=t["muted"], linewidth=0.8, linestyle=(0, (3, 3)))
+    ax.text(len(rows) - 0.45, 27, "chance (picking) 25%", color=t["muted"], fontsize=7, ha="right")
+    ax.set_xticks(range(len(rows)))
+    ax.set_xticklabels([r[0] for r in rows], color=t["ink2"], fontsize=8)
+    ax.set_ylim(0, 115)
+    ax.set_yticks([0, 50, 100])
+    ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter())
+    lg = ax.legend(frameon=False, fontsize=7.5, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=3)
     for txt in lg.get_texts():
         txt.set_color(t["ink2"])
-    title(fig, t, "Models recognize the function in trained weights but cannot write it",
-          "Same 14 trained nets. Picking uses the weights: the score falls when the network is hidden.")
-    fig.subplots_adjust(top=0.70, bottom=0.10, left=0.09, right=0.98)
+    title(fig, t, "Models recognize the function in trained weights but most cannot write it",
+          "Trained nets, exact. Pick: 14 nets. Write: Claude 28 (2 samples), GPT 6, GPT-OSS 14. Fable hit a usage limit.")
+    fig.subplots_adjust(top=0.72, bottom=0.14, left=0.07, right=0.99)
     fig.savefig(os.path.join(OUT, f"mcq-{mode}.png"), facecolor=t["surface"])
     plt.close(fig)
-
 
 if __name__ == "__main__":
     for mode, t in THEMES.items():
