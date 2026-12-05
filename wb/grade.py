@@ -90,6 +90,9 @@ def grade(task, text):
         elif task["family"] == "nearinit":
             from .nearinit import grade_nearinit
             r.update(grade_nearinit(task, ans))
+        elif task["family"] == "bignet":
+            from .bignets import grade_bignet
+            r.update(grade_bignet(task, ans))
         elif task["family"] == "debug":
             fixed = copy.deepcopy(task["broken"])
             L = fixed["layers"][int(ans["layer"])]

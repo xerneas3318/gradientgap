@@ -52,6 +52,11 @@ def answers(t):
     elif f == "attn2":
         good = induction_reference(t["V"], t["T"])
         bad = {"layers": [{k: np.zeros_like(np.array(v)).tolist() for k, v in L.items()} for L in good["layers"]], "Wu": good["Wu"]}
+    elif f == "bignet":
+        from .bignets import reference_answers
+        good, bad = reference_answers(t)
+    else:  # no stored reference (nearinit)
+        return None, None
     return good, bad
 
 
