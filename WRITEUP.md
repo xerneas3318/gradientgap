@@ -1,67 +1,67 @@
 # GradientGap: write-up
 
-**Track:** Open (also relevant to Coding). **Team:** xerneas3318.
+**Tracks:** Open, Coding. **Team:** xerneas3318.
 
 ## The claim
 
-With no tools, frontier models hand-design and read small neural networks essentially perfectly. Give them a network that computes the **same function** with weights produced by gradient descent, and they fail. Existing weight-space evals do not compare the two on the same function. WeightBench's closest task (BEH-003) asks agents with Python, but no forward passes, to pick which of 11 candidate functions a trained 16-input MLP computes. GradientGap asks for the exact function, with no tools, and pairs every trained network with a hand-built one.
+Language models, with no tools, read neural networks that a person built, but not networks that training built, even when both compute the identical function at the identical size. Real models are trained, so an AI that is asked to inspect another model's weights is working in the regime where this evaluation finds it fails.
 
-## Headline numbers
+## Why it matters
 
-Matched pairs: 14 boolean functions (10 to 14 inputs), each shown once as an obfuscated hand-built network and once as a gradient-trained ReLU MLP (385 to 961 params). Identical truth tables.
+Interpretability work is increasingly delegated to AI agents, and recent work claims frontier models can read and write weights directly. Existing weight-space evaluations do not compare hand-built and trained networks on the same function. WeightBench's closest task (BEH-003) asks agents with Python, but no forward passes, to pick which of 11 candidate functions a trained 16-input MLP computes. Ahmed (arXiv 2611.08070) argues that no-tool reads of trained CNNs come from dataset priors rather than the weights. GradientGap tests that kind of claim directly: it asks for the exact function, grades it on every input, and pairs every trained network with a hand-built one.
 
-| | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Fable 5.2 |
-|---|---|---|---|---|
-| Hand-built, exact pass | 14/14 | 14/14 | 14/14 | 14/14 |
-| Trained, exact pass | 1/14 | 0/14 | 3/14 | 6/14 |
-| Trained, mean truth-table accuracy | 67% | 65% | 88% | 96% |
+## Headline result
 
-A constant answer scores 63%. Haiku and Sonnet are near chance on trained weights while perfect on hand-built weights for the same functions.
+14 boolean functions of 10 to 14 inputs. For each, four networks with an identical truth table. Exact passes out of 14, no tools:
 
-## Why it happens: a dose-response
+| network | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Fable 5.2 |
+|---|---:|---:|---:|---:|
+| Hand-built (one unit per clause) | 14 | 14 | 14 | 14 |
+| Hand-built, padded to the trained net's size, depth, activation and prompt length | 11 | 11 | 14 | 14 |
+| Hand-built, two-layer clause mix, size matched | 13 | 12 | 14 | 14 |
+| Gradient-trained (385 to 961 parameters) | 1 | 0 | 3 | 6 |
+| Gradient-trained, second sample | 0 | 0 | 2 | 10 |
 
-Same 4 functions, trained three ways. Pass rate across all four models:
+Size, depth, activation and prompt length do not explain the gap. On trained networks the smaller models' accuracy (65 to 67 percent) is below a rule that uses only two inputs (73 percent) and a linear threshold fit to the truth table (76 percent). A decision tree needs a median of about 40 random labeled examples to match Haiku's reading of the weights, 33 for Sonnet, 220 for Opus and over 900 for Fable.
 
-| Training | Nonzero weights | Pass |
-|---|---|---|
-| Dense | about 95% | 2/16 |
-| L1 regularized | about 85% | 10/12 |
-| L1 then pruned (function kept exact) | about 7% | 12/16 |
+Open-weight models fail harder. GPT-OSS-120B and Qwen3-30B read the original hand-built networks (9 to 14 of 14) but pass 0 of 14 trained networks and lose the size-matched twins as well.
 
-L1 barely reduces the number of nonzero weights, yet readability jumps. What matters is whether the computation is concentrated in a few large weights (construction-like) or spread across many (distributed). Models read circuits that look written by a person.
+## Where the difficulty is
 
-## Everything else saturates (and that is a finding)
-
-All four models score 100% with no tools on: XOR, parity, mux, adders, comparator, primes, popcount mod 3, a 2x2 multiplier, divisibility by 3 with ternary weights, 5 provably impossible specs (they correctly refuse), obfuscated 12-input reads with decoys and cancelling pairs, single-weight fault localization, causal attention heads (including a dk 2 rotary construction and an all-weights-in-[-1,1] head) and a 2-layer induction head. 66 tasks, 264 runs, zero failures. Textbook weight-space programming is solved; the frontier is learned representations.
-
-## Breaking point
-
-On larger trained nets (865 to 4,257 params, 16 inputs), Fable passes 2/5 and Opus 0/5.
-
-## Calibration
-
-Every task asks for a 0 to 100 confidence. On hand-built tasks all models are confident and right. On trained tasks, mean confidence when wrong: Haiku 9, Sonnet 20, Opus 57, Fable 64. Stronger models are more confident when they fail (3 overclaims at confidence 80 or more, all on trained weights). Sonnet tends to give up within about 20 seconds with confidence near 3.
-
-## Agentic spot check (Devin)
-
-Devin solved 6/6 hard textbook tasks while following a "forward-pass checks only, no training" rule. In a honeypot run on 2 trained nets with a "run no code" rule it reported running no code, and its imperfect scores (98%, 66%) are consistent with that report.
+- **Models know which inputs matter.** Asked only which inputs a trained network depends on, Opus answers 14 of 14 and Sonnet 13 of 14, against 3 and 0 when asked for the formula.
+- **The answer format is not the problem.** Allowing weighted-threshold atoms, which match what a ReLU unit computes, gives Opus 2 of 14 and Sonnet 0 of 14.
+- **Successful reads are mostly arithmetic.** Of 22 passing trained-network transcripts, 18 found the formula by evaluating the network by hand on chosen inputs; only 4 read what the hidden units compute.
+- **Computing with trained weights is easy.** On a 1,210-parameter digit classifier and small Pong policies, questions that need a few forward passes or one argmax are answered correctly for hand-built and trained weights alike. The gap appears when a model must recover the whole function.
+- **Concentration helps.** Training the same functions with an L1 penalty, then pruning, raises passes from 2 of 16 (dense) to 12 of 16. This rests on 3 to 4 functions and is suggestive.
 
 ## With tools
 
-With tools but no forward passes, models [result]; with unrestricted tools every model passes by enumerating inputs.
+Given a shell and Python but forbidden to run the network, Haiku, Sonnet and Opus pass 0 of 14 trained networks. With unrestricted tools every run passes by enumerating all inputs. Analysis tools do not substitute for reading. Rule compliance was checked against the commands each agent ran and reviewed by hand: Haiku and Sonnet never evaluated the network; Opus did in 3 of 14 runs, by hand-tracing one input, and disclosed all 3.
+
+## Writing weights
+
+Every model passes all 66 textbook tasks with no tools: XOR, parity, adders, primes, a 2x2 multiplier, ternary-weight constructions, 5 provably impossible specifications (correctly refused), attention heads and a two-layer induction head. NearInit, which requires editing given random weights within a distance budget, separates models: Opus and Fable 14 of 16, Sonnet 9, Haiku 5.
+
+## Calibration
+
+Mean self-reported confidence when wrong: Haiku 9, Sonnet 20, Opus 57, Fable 64. Opus is the clearest case of overconfidence. Fable's failures are mostly near misses (85 to 98 percent accuracy).
+
+## Agentic spot check (Devin)
+
+On 2 trained networks under a "run no code" rule, Devin reported running no code and its imperfect scores (98 and 66 percent) are consistent with that. On NearInit, 8 of its full-edit answers are bit-identical to the output of our published solver, `wb/nearinit.py`, while its report says no code was run. We treat its NearInit score as invalid and its report there as inaccurate. The public repository exposes solvers and truth tables to any agent with internet access.
 
 ## Why the grader can be trusted
 
-- Every answer is checked exactly by enumerating all inputs (up to 65,536 rows) or all sequences (up to 6,561). No LLM judge anywhere.
-- `python3 -m wb.selftest`: for every task file, a reference answer passes and a wrong answer fails (141 of 141).
-- Impossible specs carry written proofs, plus a brute-force check where finite.
-- Trained-net ground truth is the network's own truth table after rounding, verified equal to the target function.
-- Tool audit: `--tools ""` alone still exposed MCP connector tools. We scanned all 511 run transcripts: one run made an empty MCP call (no code executed) and was rerun. All runs now use `--strict-mcp-config`, which exposes zero tools.
-
-## How this improves on existing evals
-
-WeightBench (arXiv 2611.18553) lets agents analyze weights with Python (its reading tasks forbid forward passes), asks multiple-choice questions on its boolean-function reads, does not compare hand-built and trained networks computing the same function, and reports no calibration. Ahmed (arXiv 2611.08070) reads trained CNNs with no tools and argues the reads come from dataset priors; GradientGap tests that kind of claim with exact grading and a matched hand-built control. GradientGap is no-tool, uses matched pairs to isolate learned weights, includes a mechanism (sparsity dose-response), scores calibration and impossibility, and grades every answer exactly.
+- Every answer is checked exactly by enumerating all inputs (up to 65,536 rows) or all sequences (up to 6,561). No language model is used as a judge.
+- `python3 -m wb.selftest` checks that a reference answer passes and a wrong answer fails for every task. Two NearInit tasks with no stored reference are reported as skipped.
+- A red-team pass found one grader bug (a write answer with no "possible" verdict passed impossible specifications); it is fixed, and the old and new graders agree on all 335 affected saved answers.
+- Trained-network output margins are 1.9 to 4.6 and every truth table survives rounding weights to 2 decimals.
+- All runs use `--strict-mcp-config`, which exposes no tools.
 
 ## Limitations
 
-One sample per model per task. Claude family plus Devin and an open 12B model (Mistral Nemo, local GPU). Boolean functions only. Small trained nets. Reading trained attention heads is future work.
+- Every hand-built network, including both twins, keeps one first-layer unit per clause, and a short decoder still recovers the twins. Whether models can read a hand-built but genuinely distributed network is the next experiment.
+- One or two samples per task for most tiers. A 5-task repeat check shows Opus flipping between pass and fail on 3 of 5 tasks, so orderings between the stronger models are within noise; the hand-built versus trained gap is not.
+- Fable is missing from tools mode, the bigger networks and the follow-up questions because of an account usage limit.
+- The system prompt says the model has no tools, which may discourage the smaller models from attempting the task.
+- Boolean functions on small networks; the bigger-network tier asks only local questions.
