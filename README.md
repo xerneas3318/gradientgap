@@ -59,9 +59,9 @@ Interpretability by reading weights is moving from people to agents. Recent work
 
 ## 2. Related work
 
-- **Weight-space programming.** WeightBench (Marasini et al., arXiv 2611.18553) evaluates tool-using agents on reading, fixing and writing weights of networks from 2K parameters to 7B; its closest task (BEH-003) asks which of 11 candidate functions a trained 16-input boolean MLP computes, with Python but no forward passes. Sparks of Weight-Space Programming shows a single agent reading and writing raw weights; iWSP (arXiv 2611.18114) writes transformer weights with tool feedback. GradientGap asks for the exact function with no tools and pairs each trained network with hand-built twins.
-- **Skeptical readings.** Ahmed (arXiv 2611.08070) argues that no-tool reads of trained CNNs come from dataset priors rather than tracing the weights; Weight Oracles (arXiv 2610.07334) fine-tunes models to read weights with code-assisted arithmetic.
-- **Known-circuit networks.** Tracr and RASP compile programs into transformer weights; InterpBench provides networks with known circuits for testing interpretability methods. Our hand-built arms play the same role but are matched to trained networks.
+- **Weight-space programming.** [WeightBench](https://arxiv.org/abs/2611.18553) (Marasini et al., arXiv 2611.18553) evaluates tool-using agents on reading, fixing and writing weights of networks from 2K parameters to 7B; its closest task (BEH-003) asks which of 11 candidate functions a trained 16-input boolean MLP computes, with Python but no forward passes. [Sparks of Weight-Space Programming](https://rikiyat.github.io/blog/weight-space-programming/) shows a single agent reading and writing raw weights; [iWSP](https://arxiv.org/abs/2611.18114) (arXiv 2611.18114) writes transformer weights with tool feedback. GradientGap asks for the exact function with no tools and pairs each trained network with hand-built twins.
+- **Skeptical readings.** [Ahmed](https://arxiv.org/abs/2611.08070) (arXiv 2611.08070) argues that no-tool reads of trained CNNs come from dataset priors rather than tracing the weights; [Weight Oracles](https://arxiv.org/abs/2610.07334) (arXiv 2610.07334) fine-tunes models to read weights with code-assisted arithmetic.
+- **Known-circuit networks.** [Tracr](https://arxiv.org/abs/2301.05062) and [RASP](https://arxiv.org/abs/2106.06981) compile programs into transformer weights; [InterpBench](https://arxiv.org/abs/2407.14494) provides networks with known circuits for testing interpretability methods. Our hand-built arms play the same role but are matched to trained networks.
 - Full references, including mechanistic interpretability, model editing, sparsity and evaluation methodology, are in [`citations.md`](citations.md).
 
 ## 3. Method
@@ -419,14 +419,14 @@ The grader needs only NumPy. Task files are committed; generation is seeded, but
 
 ## 11. References
 
-1. Marasini et al. WeightBench. arXiv 2611.18553, 2026.
-2. Sparks of Weight-Space Programming. Blog post, 2026.
-3. iWSP: iterative weight-space programming. arXiv 2611.18114, 2026.
-4. Ahmed. No-tool reading of trained CNNs. arXiv 2611.08070, 2026.
-5. Weight Oracles. arXiv 2610.07334, 2026.
-6. Lindner et al. Tracr: Compiled Transformers as a Laboratory for Interpretability. 2023.
-7. Weiss et al. Thinking Like Transformers (RASP). 2021.
-8. Gupta et al. InterpBench. 2024.
+1. Marasini, Khadka, Rahimi. [WeightBench: Evaluating Language Models as Weight-Space Programmers](https://arxiv.org/abs/2611.18553). arXiv 2611.18553, 2026. Code: [github.com/Aayush-Marasini/WeightBench](https://github.com/Aayush-Marasini/WeightBench).
+2. Takehi, Teoh, Zhang, Khattab. [Sparks of Weight-Space Programming: LLMs can natively read & write neural network weights](https://rikiyat.github.io/blog/weight-space-programming/). Blog post, 2026.
+3. Mehta et al. [Interpretable weight-space programming builds transparent transformers and brain encoding models (iWSP)](https://arxiv.org/abs/2611.18114). arXiv 2611.18114, 2026.
+4. Ahmed. [Can an LLM Actually Reason and Program about Neural Network's Weights or is it just memorization on steroids?](https://arxiv.org/abs/2611.08070) arXiv 2611.08070, 2026.
+5. Kabra, Venhoff, Schroeder de Witt. [Weight Oracles: Reading Neural Network Weights with Language Models](https://arxiv.org/abs/2610.07334). arXiv 2610.07334, 2026.
+6. Lindner et al. [Tracr: Compiled Transformers as a Laboratory for Interpretability](https://arxiv.org/abs/2301.05062). NeurIPS 2023.
+7. Weiss, Goldberg, Yahav. [Thinking Like Transformers (RASP)](https://arxiv.org/abs/2106.06981). ICML 2021.
+8. Gupta et al. [InterpBench: Semi-Synthetic Transformers for Evaluating Mechanistic Interpretability Techniques](https://arxiv.org/abs/2407.14494). NeurIPS 2024 Datasets and Benchmarks.
 
 The full annotated bibliography is in [`citations.md`](citations.md).
 

@@ -8,7 +8,7 @@ Language models, with no tools, read neural networks that a person built, but no
 
 ## Why it matters
 
-Interpretability work is increasingly delegated to AI agents, and recent work claims frontier models can read and write weights directly. Existing weight-space evaluations do not compare hand-built and trained networks on the same function. WeightBench's closest task (BEH-003) asks agents with Python, but no forward passes, to pick which of 11 candidate functions a trained 16-input MLP computes. Ahmed (arXiv 2611.08070) argues that no-tool reads of trained CNNs come from dataset priors rather than the weights. GradientGap tests that kind of claim directly: it asks for the exact function, grades it on every input, and pairs every trained network with a hand-built one.
+Interpretability work is increasingly delegated to AI agents, and recent work claims frontier models can read and write weights directly. Existing weight-space evaluations do not compare hand-built and trained networks on the same function. [WeightBench](https://arxiv.org/abs/2611.18553)'s closest task (BEH-003) asks agents with Python, but no forward passes, to pick which of 11 candidate functions a trained 16-input MLP computes. [Ahmed](https://arxiv.org/abs/2611.08070) (arXiv 2611.08070) argues that no-tool reads of trained CNNs come from dataset priors rather than the weights. GradientGap tests that kind of claim directly: it asks for the exact function, grades it on every input, and pairs every trained network with a hand-built one.
 
 ## Headline result
 
