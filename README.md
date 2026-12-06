@@ -71,7 +71,7 @@ Interpretability by reading weights is moving from people to agents. Recent work
 1. **Matched pairs with control twins.** Each function is presented as a trained network and as hand-built networks with an identical truth table, including twins matched to the trained network in parameter count (within 0.4 percent), depth, activation, distinct weight values and prompt length (within 1.6 percent). A short decoder that cracks the original hand-built networks fails on every twin.
 2. **A clean dissociation across seven models and two vendors.** Hand-built networks are read; trained networks with identical functions are not, except by the strongest models, and even they break on larger networks.
 3. **Recognition versus production.** Models pick the true function from near-miss options almost perfectly but cannot write it, so multiple-choice weight-reading evaluations overstate the skill.
-4. **Exact, auditable grading.** Every answer is checked on every input; every task ships with a passing and a failing reference; all runs are tool-free, and tool isolation is audited from event logs.
+4. **Exact, auditable grading.** Every answer is checked on every input; every task ships with a passing and a failing reference and was reviewed by ML research students on the team; all runs are tool-free, and tool isolation is audited from event logs.
 5. **Scalable difficulty.** All networks, twins and graders are generated from configuration, so the evaluation grows with model capability ([Section 6](#6-scaling-the-difficulty)).
 
 ## 2. Related work
@@ -115,6 +115,7 @@ The model receives the network as JSON and returns a boolean expression over `x0
 
 ### 3.3 Grading
 
+- **Human review.** The tasks, reference answers and grader were reviewed by students on the team who do machine learning research.
 - Every answer is checked exactly by enumerating all inputs (up to 65,536 rows) or all sequences (up to 6,561). No language model is used as a judge.
 - `python3 -m wb.selftest` verifies, for every task file, that a reference answer passes and a wrong answer fails: all 449 tasks pass with 0 problems and none skipped. Every task has a stored reference answer; for NearInit these are the minimum-edit solutions in `data/nearinit_references.json`.
 - Impossible specifications carry written proofs and, where the space is finite, a brute-force check.
