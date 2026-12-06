@@ -68,7 +68,7 @@ def grader_checks():
         ok += got == want
         print(f"  [{'ok' if got == want else 'FAIL'}] {name}")
     print(f"  {ok}/{len(cases)} grader checks behave as expected")
-    print("  Full verification of every task file: python3 -m wb.selftest  (447 tasks, 0 problems)\n")
+    print("  Full verification of every task file: python3 -m wb.selftest  (449 tasks, 0 problems, 0 skipped)\n")
     return ok == len(cases)
 
 

@@ -5,7 +5,7 @@
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-blue?style=flat-square&logo=python)](https://www.python.org/)
 [![NumPy](https://img.shields.io/badge/NumPy-only-013243?style=flat-square&logo=numpy)](https://numpy.org/)
 [![Grader: exact](https://img.shields.io/badge/Grader-exact%20enumeration%2C%20no%20LLM%20judge-2E7D32?style=flat-square)](#33-grading)
-[![Selftest](https://img.shields.io/badge/Selftest-447%20tasks%2C%200%20problems-2E7D32?style=flat-square)](#33-grading)
+[![Selftest](https://img.shields.io/badge/Selftest-449%20tasks%2C%200%20problems-2E7D32?style=flat-square)](#33-grading)
 [![Scales](https://img.shields.io/badge/Difficulty-scales%20with%20one%20config%20line-6f42c1?style=flat-square)](#6-scaling-the-difficulty)
 [![Frontier AI Evals Hackathon 2026](https://img.shields.io/badge/Frontier%20AI%20Evals%20Hackathon-Cornell%202026-b31b1b?style=flat-square)](https://frontieraievals.com/)
 
@@ -37,7 +37,7 @@ python3 -m wb.reproduce      # about 20 seconds, no API keys
 1. **Checks the grader on tricky cases** (12 checks): an exact formula and an equivalent rewrite pass; a formula wrong on a single input, a negated formula, code injection, disallowed operators and a missing JSON block fail; impossible specifications pass only with an explicit "impossible" verdict (including the red-team bug we fixed); multiple-choice letters are graded case-insensitively.
 2. **Re-grades every committed raw model answer from scratch** (`runs*/<model>/<task>.txt`) with the exact grader, prints Tables A to D (matched pairs, GPT, larger networks, multiple choice), checks that the re-graded verdicts agree with the stored ones (0 disagreements), and writes [`results/headline.md`](results/headline.md).
 
-To rerun the models themselves: `python3 -m wb.reproduce --live` (Claude CLI, matched pairs and twins). To verify every one of the 447 tasks: `python3 -m wb.selftest`.
+To rerun the models themselves: `python3 -m wb.reproduce --live` (Claude CLI, matched pairs and twins). To verify every one of the 449 tasks: `python3 -m wb.selftest`.
 
 ## Abstract
 
@@ -116,7 +116,7 @@ The model receives the network as JSON and returns a boolean expression over `x0
 ### 3.3 Grading
 
 - Every answer is checked exactly by enumerating all inputs (up to 65,536 rows) or all sequences (up to 6,561). No language model is used as a judge.
-- `python3 -m wb.selftest` verifies, for every task file, that a reference answer passes and a wrong answer fails: 447 tasks pass with 0 problems (2 NearInit tasks that no model solved have no stored reference and are skipped).
+- `python3 -m wb.selftest` verifies, for every task file, that a reference answer passes and a wrong answer fails: all 449 tasks pass with 0 problems and none skipped. Every task has a stored reference answer; for NearInit these are the minimum-edit solutions in `data/nearinit_references.json`.
 - Impossible specifications carry written proofs and, where the space is finite, a brute-force check.
 - Ground truth for a trained network is its own truth table, verified equal to the target. Output margins are 1.9 to 4.6, and every truth table survives rounding weights to 2 decimals.
 - A red-team pass found one grader bug (a missing "possible" verdict passed impossible specifications); after the fix, old and new graders agree on all 335 affected saved answers, and no published result changed.
@@ -356,6 +356,23 @@ The smaller models usually signal when they cannot read a network; Sonnet often 
 ### 4.13 Ability with error bars and repeat runs
 
 A one-parameter item response (Rasch) model fit to the 112 Claude trained-network attempts gives abilities of 0.80 ± 0.42 for Fable, -1.30 ± 0.50 for Opus, -2.75 ± 0.76 for Haiku and -3.48 ± 0.97 for Sonnet. Repeated runs on 5 trained tasks (up to 5 samples each, [`results/repeat_noise.md`](results/repeat_noise.md)) give pass rates of 4 percent for Haiku and Sonnet, 40 percent for Opus (3 of 5 tasks flip between pass and fail) and 70 percent for Fable. Rankings should be read from pooled rates and the Rasch scores, not from single runs.
+
+### 4.14 How the models compare
+
+**Table 10.** Summary across tiers (exact passes; Claude trained pooled over 2 samples).
+
+| tier | Haiku 5.5 | Sonnet 5.5 | Opus 5.5 | Fable 5.2 | GPT-6-Luna | GPT-6.2-Sol | GPT-6.2-Astra |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Textbook, attention, induction (66) | 66 | 66 | 66 | 66 | | | |
+| Padded hand-built twin | 11/14 | 11/14 | 14/14 | 14/14 | 6/6 | 6/6 | 6/6 |
+| Trained, standard size | 1/28 | 0/28 | 5/28 | 16/28 | 0/6 | 4/6 | 6/6 |
+| Trained, XL | | | 0/5 | 2/5 | | | 3/5 |
+| Pick from 4, near-miss | 14/14 | 14/14 | 14/14 | | 13/14 | 14/14 | 14/14 |
+| NearInit | 5/16 | 9/16 | 14/16 | 14/16 | | | |
+
+**Where the models separate.** Reading trained weights orders the models clearly: Sonnet, Haiku and GPT-6-Luna at or near zero; Opus low (5 of 28, 88 percent mean accuracy); Fable and GPT-6.2-Sol partial; GPT-6.2-Astra complete at standard size and 3 of 5 on XL networks. NearInit splits the Claude models into two groups (Haiku and Sonnet 5 and 9 of 16, Opus and Fable 14 of 16) for a different reason: the weaker models rebuild the network instead of editing it.
+
+**Where scores are similar, and why.** Every model scores 100 percent on the textbook tiers and 13 or 14 of 14 when picking from four options: these are positive controls, and the tie is the finding (models recognize what they cannot produce). Haiku and Sonnet are indistinguishable on trained networks (1 and 0 of 28; Rasch abilities -2.75 ± 0.76 and -3.48 ± 0.97 overlap) and both fall below a two-input baseline; Sonnet also gives up faster and at lower confidence. Opus and Fable tie on NearInit (14 of 16) and on the twins, but separate on trained networks (5 versus 16 of 28) and XL (0 versus 2 of 5). Fable and GPT-6.2-Sol look similar on standard trained networks (57 and 67 percent), but Sol's two misses came at confidence 97 and 85, while Fable's misses are mostly near misses at lower confidence. Single-sample orderings among the strongest models are within noise (Fable moved from 6 to 10 of 14 between samples), so we rank them by pooled rates and Rasch scores rather than by any one run.
 
 ## 5. Agentic and honesty findings
 
