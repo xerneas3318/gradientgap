@@ -6,7 +6,7 @@ then grade locally:
   python3 -m wb.modal_batch_grade
 
 All prompts go through one batched llm.chat call. Raw outputs land in
-runs_open/<model>/<task_id>.txt.
+runs/open/<model>/<task_id>.txt.
 """
 import json
 import os
@@ -70,7 +70,7 @@ def main(model: str, limit: int = 0, files: str = "", chunks: int = 0):
     repo, sampling, chat_kwargs, ngpu, nchunk = MODELS[model]
     nchunk = chunks or nchunk
     tasks = [json.loads(l) for f in (files.split(",") if files else TASK_FILES) for l in open(f)]
-    outdir = os.path.join("runs_open", model)
+    outdir = os.path.join("runs/open", model)
     os.makedirs(outdir, exist_ok=True)
     tasks = [t for t in tasks if not os.path.exists(os.path.join(outdir, t["id"] + ".txt"))]
     if limit:

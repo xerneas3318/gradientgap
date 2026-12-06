@@ -9,13 +9,13 @@ import numpy as np
 MODELS = ["haiku", "sonnet", "opus", "claude-fable-5-2"]
 NAMES = {"haiku": "Haiku 5.5", "sonnet": "Sonnet 5.5", "opus": "Opus 5.5", "claude-fable-5-2": "Fable 5.2"}
 TIERS = [  # (label, runs dir, task files)
-    ("T1 textbook write/read/debug", "runs", ["data/tasks.jsonl"]),
-    ("T2 attention heads (1-layer, rotary dk<=2, bounded |w|<=1)", "runs_attn", ["data/tasks_attn.jsonl"]),
-    ("T3 2-layer induction head + bounded", "runs_attn2", ["data/tasks_attn2.jsonl"]),
-    ("T4 hard OOD write + obfuscated 10-12 input read", "runs_hard", ["data/tasks_hard.jsonl"]),
-    ("T5 hand-built read (matched twins)", "runs_ladder", ["data/tasks_trained2_regen_hand.jsonl", "data/tasks_trained2_s23_hand.jsonl"]),
-    ("T6 gradient-trained read (385-961 params, matched)", "runs_ladder", ["data/tasks_trained2_regen.jsonl", "data/tasks_trained2_s23.jsonl"]),
-    ("T6b gradient-trained read, pilot seed", "runs_trained2", ["data/tasks_trained2.jsonl"]),
+    ("T1 textbook write/read/debug", "runs/textbook", ["data/tasks.jsonl"]),
+    ("T2 attention heads (1-layer, rotary dk<=2, bounded |w|<=1)", "runs/attn", ["data/tasks_attn.jsonl"]),
+    ("T3 2-layer induction head + bounded", "runs/attn2", ["data/tasks_attn2.jsonl"]),
+    ("T4 hard OOD write + obfuscated 10-12 input read", "runs/hard", ["data/tasks_hard.jsonl"]),
+    ("T5 hand-built read (matched twins)", "runs/ladder", ["data/tasks_trained2_regen_hand.jsonl", "data/tasks_trained2_s23_hand.jsonl"]),
+    ("T6 gradient-trained read (385-961 params, matched)", "runs/ladder", ["data/tasks_trained2_regen.jsonl", "data/tasks_trained2_s23.jsonl"]),
+    ("T6b gradient-trained read, pilot seed", "runs/trained2", ["data/tasks_trained2.jsonl"]),
 ]
 
 

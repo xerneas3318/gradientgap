@@ -1,6 +1,6 @@
 """Render README figures (light and dark).
 
-Numbers come from results/summary.md, runs_twins/results.jsonl and analysis/controls.json.
+Numbers come from results/summary.md, runs/twins/results.jsonl and analysis/controls.json.
 Run from the repo root: python3 docs/figures/make_figures.py
 """
 import json
@@ -13,7 +13,7 @@ import matplotlib.ticker
 
 OUT = os.path.dirname(os.path.abspath(__file__))
 MODELS = ["Haiku 5.5", "Sonnet 5.5", "Opus 5.5", "Fable 5.2"]
-# Claude (14 trained nets) plus GPT via Codex (6 of those nets, runs_codex/)
+# Claude (14 trained nets) plus GPT via Codex (6 of those nets, runs/codex/)
 MODELS7 = MODELS + ["GPT-6\nLuna", "GPT-6.2\nSol", "GPT-6.2\nAstra"]
 THEMES = {
     "light": dict(surface="#fcfcfb", ink="#0b0b0b", ink2="#52514e", muted="#898781",
@@ -57,7 +57,7 @@ def bars(ax, t, xs, vals, color, labels, width):
 
 def gap(t, mode):
     """Four network types for the same functions, every model, percent exact (n differs by model).
-    Claude: 14 per arm, trained pooled over 2 samples (28). Open models: 14 (runs_open). GPT via Codex: 6, only the
+    Claude: 14 per arm, trained pooled over 2 samples (28). Open models: 14 (runs/open). GPT via Codex: 6, only the
     padded twin and trained arms were run."""
     N = None
     rows = [  # name, hand, padded, clause mix, trained, trained label
@@ -172,7 +172,7 @@ def worth(t, mode):
             return 8 if "<" in k else 1024
         return k
     med = [statistics.median(num(v["models"][m]["k_star"]) for v in se.values()) for m in keys]
-    # GPT via Codex on 6 of the 14 nets (wb.analysis.k_star on runs_codex accuracies): Luna 8, Sol and Astra 1,024+
+    # GPT via Codex on 6 of the 14 nets (wb.analysis.k_star on runs/codex accuracies): Luna 8, Sol and Astra 1,024+
     med += [8, 1024, 1024]
     fig, ax = base(t, w=7.2)
     labs = [f"{m:.0f}" for m in med[:3]] + [f"{med[3]:.0f}+", "8 or fewer", "1,024+", "1,024+"]

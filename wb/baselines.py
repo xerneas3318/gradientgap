@@ -19,7 +19,7 @@ from .grade import extract_json, eval_expr
 from .net import all_inputs, forward
 
 MODELS = ["haiku", "sonnet", "opus", "claude-fable-5-2"]
-RUNS = ["runs_ladder", "runs_ladder_sample2"]
+RUNS = ["runs/ladder", "runs/ladder_sample2"]
 
 
 def load_tasks():

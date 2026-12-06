@@ -68,7 +68,7 @@ def cli_version():
 
 @app.local_entrypoint()
 def main(reps: int = 3, models: str = MODELS, only: str = DEFAULT_TASKS,
-         tasks_file: str = "data/tasks_trained_matched.jsonl", runs: str = "runs_repeat"):
+         tasks_file: str = "data/tasks_trained_matched.jsonl", runs: str = "runs/repeat"):
     from wb.grade import grade
     from wb import hard  # noqa: F401  registers hard SPECS, as in wb.run
 
