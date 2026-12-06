@@ -3,7 +3,7 @@
     python3 -m wb.reproduce            # grader checks + re-grade every committed raw answer (NumPy only, ~1 min)
     python3 -m wb.reproduce --live     # also rerun the Claude models on the matched pairs (needs the Claude CLI)
 
-Step 1 checks the grader on tricky cases. Step 2 re-grades the raw model outputs in runs*/ from scratch with
+Step 1 checks the grader on tricky cases. Step 2 re-grades the raw model outputs in runs/*/ from scratch with
 wb.grade (it does not trust the stored pass flags) and prints the headline tables, then checks that the
 re-graded verdicts agree with the stored ones. Writes results/headline.md.
 """
@@ -122,39 +122,39 @@ def headline():
     out.append("## Table A. Matched pairs, Claude (exact passes, mean accuracy)\n")
     out.append("| network | " + " | ".join(m for m, _ in CLAUDE) + " |")
     out.append("|---|" + "---:|" * len(CLAUDE))
-    for name, rd, ts in [("Hand-built", "runs_ladder", hand), ("Padded twin", "runs_twins", pad),
-                         ("Clause-mix twin", "runs_twins", mix), ("Trained, sample 1", "runs_ladder", trained),
-                         ("Trained, sample 2", "runs_ladder_sample2", trained)]:
+    for name, rd, ts in [("Hand-built", "runs/ladder", hand), ("Padded twin", "runs/twins", pad),
+                         ("Clause-mix twin", "runs/twins", mix), ("Trained, sample 1", "runs/ladder", trained),
+                         ("Trained, sample 2", "runs/ladder_sample2", trained)]:
         out.append(f"| {name} | " + " | ".join(cell(regrade(rd, d, ts), acc=True) for _, d in CLAUDE) + " |")
 
     out.append("\n## Table B. Closed GPT models via Codex (6 of the matched functions)\n")
     out.append("| network | " + " | ".join(m for m, _ in GPT) + " |")
     out.append("|---|" + "---:|" * len(GPT))
-    out.append("| Padded twin | " + " | ".join(cell(regrade("runs_codex", d, core_tw), acc=True) for _, d in GPT) + " |")
-    out.append("| Trained | " + " | ".join(cell(regrade("runs_codex", d, core_tr), acc=True) for _, d in GPT) + " |")
+    out.append("| Padded twin | " + " | ".join(cell(regrade("runs/codex", d, core_tw), acc=True) for _, d in GPT) + " |")
+    out.append("| Trained | " + " | ".join(cell(regrade("runs/codex", d, core_tr), acc=True) for _, d in GPT) + " |")
 
     out.append("\n## Table C. Larger trained networks (865 to 4,257 parameters)\n")
     out.append("| model | exact passes |\n|---|---:|")
-    out.append(f"| GPT-6.2-Astra | {cell(regrade('runs_codex_xl', 'codex_gpt-6.2-astra_high', xl), acc=True)} |")
-    out.append(f"| Fable 5.2 | {cell(regrade('runs_xl', 'claude-fable-5-2', xl), acc=True)} |")
-    out.append(f"| Opus 5.5 | {cell(regrade('runs_xl', 'opus', xl), acc=True)} |")
+    out.append(f"| GPT-6.2-Astra | {cell(regrade('runs/codex_xl', 'codex_gpt-6.2-astra_high', xl), acc=True)} |")
+    out.append(f"| Fable 5.2 | {cell(regrade('runs/xl', 'claude-fable-5-2', xl), acc=True)} |")
+    out.append(f"| Opus 5.5 | {cell(regrade('runs/xl', 'opus', xl), acc=True)} |")
 
     out.append("\n## Table D. Multiple choice, near-miss decoys (14 trained nets)\n")
     models = CLAUDE[:3] + GPT
     out.append("| condition | " + " | ".join(m for m, _ in models) + " |")
     out.append("|---|" + "---:|" * len(models))
     out.append("| Pick, network shown | " + " | ".join(
-        cell(regrade("runs_mcq_sym" if d in ("haiku", "sonnet", "opus") else "runs_codex_mcq", d, sym_w)) for _, d in models) + " |")
+        cell(regrade("runs/mcq_sym" if d in ("haiku", "sonnet", "opus") else "runs/codex_mcq", d, sym_w)) for _, d in models) + " |")
     out.append("| Pick, network hidden (control) | " + " | ".join(
-        cell(regrade("runs_mcq_sym", d, sym_h)) if d in ("haiku", "sonnet", "opus") else "not run" for _, d in models) + " |")
+        cell(regrade("runs/mcq_sym", d, sym_h)) if d in ("haiku", "sonnet", "opus") else "not run" for _, d in models) + " |")
     return "\n".join(out)
 
 
 def live(models):
     for f in ("data/tasks_trained_matched.jsonl", "data/tasks_twins.jsonl"):
-        cmd = [sys.executable, "-m", "wb.run", "--models", models, "--tasks", f, "--runs", "runs_live", "--workers", "16"]
+        cmd = [sys.executable, "-m", "wb.run", "--models", models, "--tasks", f, "--runs", "runs/live", "--workers", "16"]
         print("running:", " ".join(cmd)); subprocess.run(cmd, check=False)
-    print("Live results are in runs_live/; compare with Table A above.")
+    print("Live results are in runs/live/; compare with Table A above.")
 
 
 def main():

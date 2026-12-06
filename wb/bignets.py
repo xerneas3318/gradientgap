@@ -378,7 +378,7 @@ def main(out="data/tasks_bignets.jsonl"):
     print(len(tasks), "tasks ->", out)
 
 
-def report(runs="runs_bignets", tasks="data/tasks_bignets.jsonl", out="results/bignets_summary.md"):
+def report(runs="runs/bignets", tasks="data/tasks_bignets.jsonl", out="results/bignets_summary.md"):
     """Pass rates per model, split by kind and hand vs trained (latest result per model/task)."""
     meta = {json.loads(l)["id"]: json.loads(l) for l in open(tasks)}
     res = {}

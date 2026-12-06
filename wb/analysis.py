@@ -89,7 +89,7 @@ def main():
     out = {}
     trained = [json.loads(l) for l in open("data/tasks_trained_matched.jsonl")]
     ids = {t["id"] for t in trained}
-    S1 = load_results("runs_ladder/results.jsonl", ids); S2 = load_results("runs_ladder_sample2/results.jsonl", ids)
+    S1 = load_results("runs/ladder/results.jsonl", ids); S2 = load_results("runs/ladder_sample2/results.jsonl", ids)
     # 1. sample-efficiency
     se = {}
     for t in trained:
@@ -105,7 +105,7 @@ def main():
     tp = {}
     for m in MODELS:
         P, Rc = [], []
-        for R, d in ((S1, "runs_ladder"), (S2, "runs_ladder_sample2")):
+        for R, d in ((S1, "runs/ladder"), (S2, "runs/ladder_sample2")):
             for t in trained:
                 f = f"{d}/{m}/{t['id']}.txt"
                 if not os.path.exists(f):
@@ -119,7 +119,7 @@ def main():
     out["term_pr_trained"] = tp
     # 3. Rasch over every graded Claude run in the repo
     obs = []
-    for f in glob.glob("runs*/results.jsonl"):
+    for f in glob.glob("runs/*/results.jsonl"):
         for l in open(f):
             r = json.loads(l)
             if r["model"] in MODELS:
@@ -137,7 +137,7 @@ def main():
         mr[t["id"]] = {"min_abs_margin": round(float(np.abs(o).min()), 3), "survives_2dp": bool(np.array_equal(truth_table(r2), np.array(t["table"])))}
     out["margins"] = mr
     # 5. discrimination
-    D = load_results("runs_discrim/results.jsonl")
+    D = load_results("runs/discrim/results.jsonl")
     out["discrim"] = {m: f"{sum(r['pass'] for (mm, _), r in D.items() if mm == m)}/{sum(1 for (mm, _) in D if mm == m)}" for m in MODELS}
     os.makedirs("analysis", exist_ok=True)
     json.dump(out, open("analysis/controls.json", "w"), indent=1)

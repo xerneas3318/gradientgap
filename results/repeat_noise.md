@@ -1,6 +1,6 @@
 # Repeat-run noise (issue #20)
 
-Identical task file `data/tasks_trained_matched.jsonl`; 5 trained matched tasks; samples = 2 earlier runs (`runs_ladder`, `runs_ladder_sample2`) + repeats in `runs_repeat`.
+Identical task file `data/tasks_trained_matched.jsonl`; 5 trained matched tasks; samples = 2 earlier runs (`runs/ladder`, `runs/ladder_sample2`) + repeats in `runs/repeat`.
 
 Per-task pass pattern (1 = pass), one character per sample in order s1 s2 r1 r2 r3:
 

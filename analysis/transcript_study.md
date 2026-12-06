@@ -1,6 +1,6 @@
 # Issue 12: transcript study on trained matched networks
 
-Source: repo at commit 59f3e85, 14 tasks in `data/tasks_trained_matched.jsonl`, graded rows in `runs_ladder/results.jsonl` (sample 1) and `runs_ladder_sample2/results.jsonl` (sample 2). No model runs were made.
+Source: repo at commit 59f3e85, 14 tasks in `data/tasks_trained_matched.jsonl`, graded rows in `runs/ladder/results.jsonl` (sample 1) and `runs/ladder_sample2/results.jsonl` (sample 2). No model runs were made.
 
 ## Labels
 

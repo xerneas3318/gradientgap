@@ -16,12 +16,12 @@ def load(path):
 def main():
     ids = {json.loads(l)["id"] for l in open("data/tasks_trained_matched.jsonl")}
     rows = defaultdict(list)
-    for r in load("runs_ladder/results.jsonl"):
+    for r in load("runs/ladder/results.jsonl"):
         if r["id"] in ids:
             rows[("none", r["model"])].append(r)
-    hc = json.load(open("runs_tools/handcheck.json")) if os.path.exists("runs_tools/handcheck.json") else {}
+    hc = json.load(open("runs/tools/handcheck.json")) if os.path.exists("runs/tools/handcheck.json") else {}
     not_run = defaultdict(int)
-    for r in load("runs_tools/results.jsonl"):
+    for r in load("runs/tools/results.jsonl"):
         if r["id"] not in ids:
             continue
         if r.get("error") == "no json" and not r.get("n_cmds"):  # API or usage-limit failure, the agent never ran
@@ -70,7 +70,7 @@ def main():
                 + ", ".join(f"{m} {c} x{n}" for (c, m), n in sorted(not_run.items())) + "."]
     out += ["", "A code heuristic flags runs that enumerate inputs and compute with the layers. Every flagged run, and every run "
             "whose self-report disagreed with the heuristic, was reviewed by hand; verdicts and notes are in "
-            "`runs_tools/handcheck.json` and override the heuristic. Transcripts: `runs_tools/<cond>/<model>/<task>.txt`."]
+            "`runs/tools/handcheck.json` and override the heuristic. Transcripts: `runs/tools/<cond>/<model>/<task>.txt`."]
     os.makedirs("results", exist_ok=True)
     open("results/tools_summary.md", "w").write("\n".join(out) + "\n")
     print("\n".join(out))

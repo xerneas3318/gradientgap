@@ -20,13 +20,13 @@ def minterm_expr(t):
 
 def nearinit_reference(t):
     """A known-correct NearInit answer: the stored minimum-edit solution (data/nearinit_references.json),
-    else any graded passing model answer saved in runs_nearinit/."""
+    else any graded passing model answer saved in runs/nearinit/."""
     refs_path = "data/nearinit_references.json"
     if os.path.exists(refs_path):
         ref = json.load(open(refs_path)).get(t["id"])
         if ref is not None:
             return {"net": ref}
-    for path in sorted(glob.glob(f"runs_nearinit/*/{t['id']}.txt")):
+    for path in sorted(glob.glob(f"runs/nearinit/*/{t['id']}.txt")):
         ans = extract_json(open(path).read())
         if ans and "net" in ans and grade(t, "```json\n" + json.dumps(ans) + "\n```")["pass"]:
             return ans

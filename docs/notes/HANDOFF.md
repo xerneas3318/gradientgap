@@ -36,7 +36,7 @@ The defensible claim may be "models read localist (one unit per clause) nets and
 
 ### Noise
 
-With one sample per task, Fable's two samples on the identical 14 matched tasks scored 6/14 and 10/14. (Note: `runs_trained2` and `runs_ladder` are not the same tasks; regenerating seed 11 changed the functions, so do not compare them.) The overall gap (56/56 vs 10/56) is safe. The model ranking (Opus vs Fable) and the 4-function sparsity table are not.
+With one sample per task, Fable's two samples on the identical 14 matched tasks scored 6/14 and 10/14. (Note: `runs/trained2` and `runs/ladder` are not the same tasks; regenerating seed 11 changed the functions, so do not compare them.) The overall gap (56/56 vs 10/56) is safe. The model ranking (Opus vs Fable) and the 4-function sparsity table are not.
 
 ## Task 1 (first): two control twins
 
@@ -92,7 +92,7 @@ How to read it:
   - Rasch/IRT ability score per model with a standard error, from the existing pass matrix.
 - **Record for the write-up.**
   - Trained-net output margins are 1.9 to 4.6, and truth tables survive 2-decimal rounding on 14/14 nets (1 decimal on 13/14).
-  - `runs_discrim`: every model identifies the trained net 14/14.
+  - `runs/discrim`: every model identifies the trained net 14/14.
 
 ## Later (not now)
 

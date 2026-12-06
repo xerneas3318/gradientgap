@@ -1,10 +1,10 @@
 """Issue #20: test-retest consistency on identical matched trained tasks.
 
-Samples per (model, task): runs_ladder (sample 1), runs_ladder_sample2 (sample 2),
-runs_repeat/rep1..repK. All use data/tasks_trained_matched.jsonl (the trained twins in
+Samples per (model, task): runs/ladder (sample 1), runs/ladder_sample2 (sample 2),
+runs/repeat/rep1..repK. All use data/tasks_trained_matched.jsonl (the trained twins in
 data/tasks_ladder.jsonl are byte-identical nets; checked below).
 
-usage: python3 -m wb.consistency [--repeat runs_repeat]
+usage: python3 -m wb.consistency [--repeat runs/repeat]
 writes results/repeat_noise.{md,json}
 """
 import argparse
@@ -31,7 +31,7 @@ def check_identical():
 def load(repeat):
     ids = check_identical()
     S = defaultdict(dict)  # (model, task) -> {sample_name: result}
-    for name, path in [("s1", "runs_ladder/results.jsonl"), ("s2", "runs_ladder_sample2/results.jsonl")]:
+    for name, path in [("s1", "runs/ladder/results.jsonl"), ("s2", "runs/ladder_sample2/results.jsonl")]:
         for r in map(json.loads, open(path)):
             if r["id"] in ids:
                 S[(r["model"], r["id"])][name] = r
@@ -48,7 +48,7 @@ def load(repeat):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repeat", default="runs_repeat")
+    ap.add_argument("--repeat", default="runs/repeat")
     a = ap.parse_args()
     S = load(a.repeat)
     # tasks with more than the two original samples for every model
@@ -56,7 +56,7 @@ def main():
     out = {"tasks": rep_ids, "models": {}}
     lines = ["# Repeat-run noise (issue #20)", "",
              f"Identical task file `{TASKS}`; {len(rep_ids)} trained matched tasks; "
-             "samples = 2 earlier runs (`runs_ladder`, `runs_ladder_sample2`) + repeats in `runs_repeat`.", "",
+             "samples = 2 earlier runs (`runs/ladder`, `runs/ladder_sample2`) + repeats in `runs/repeat`.", "",
              "Per-task pass pattern (1 = pass), one character per sample in order s1 s2 r1 r2 r3:", "",
              "| Task | " + " | ".join(NAMES[m] for m in MODELS) + " |", "|---|" + "---|" * len(MODELS)]
     for i in rep_ids:

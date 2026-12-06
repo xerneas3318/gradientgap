@@ -35,7 +35,7 @@ python3 -m wb.reproduce      # about 20 seconds, no API keys
 `wb.reproduce` does two things and exits non-zero if either fails:
 
 1. **Checks the grader on tricky cases** (12 checks): an exact formula and an equivalent rewrite pass; a formula wrong on a single input, a negated formula, code injection, disallowed operators and a missing JSON block fail; impossible specifications pass only with an explicit "impossible" verdict (including the red-team bug we fixed); multiple-choice letters are graded case-insensitively.
-2. **Re-grades every committed raw model answer from scratch** (`runs*/<model>/<task>.txt`) with the exact grader, prints Tables A to D (matched pairs, GPT, larger networks, multiple choice), checks that the re-graded verdicts agree with the stored ones (0 disagreements), and writes [`results/headline.md`](results/headline.md).
+2. **Re-grades every committed raw model answer from scratch** (`runs/*/<model>/<task>.txt`) with the exact grader, prints Tables A to D (matched pairs, GPT, larger networks, multiple choice), checks that the re-graded verdicts agree with the stored ones (0 disagreements), and writes [`results/headline.md`](results/headline.md).
 
 To rerun the models themselves: `python3 -m wb.reproduce --live` (Claude CLI, matched pairs and twins). To verify every one of the 449 tasks: `python3 -m wb.selftest`.
 
@@ -219,7 +219,7 @@ flowchart LR
 
 Opus and Sonnet identify exactly which inputs matter but cannot assemble the function, and allowing threshold expressions, which match what a ReLU unit computes, does not help, so the failure is not an artifact of the answer format. A study of the 22 passing trained-network transcripts ([`analysis/transcript_study.md`](analysis/transcript_study.md)) finds that 18 came from evaluating the network by hand on chosen inputs and fitting a formula, and only 4 from reading what the hidden units compute.
 
-**Prompting variants (Opus, 14 trained networks).** A hint giving the number of clauses raises exact passes from 3 to 8 of 14 (96 percent accuracy); a worked example (2 of 13) and step-by-step instructions (3 of 14) do not help ([`runs_var_prompt/`](runs_var_prompt)).
+**Prompting variants (Opus, 14 trained networks).** A hint giving the number of clauses raises exact passes from 3 to 8 of 14 (96 percent accuracy); a worked example (2 of 13) and step-by-step instructions (3 of 14) do not help ([`runs/var_prompt/`](runs/var_prompt)).
 
 ### 4.5 Accuracy against weight-free baselines
 
@@ -280,7 +280,7 @@ flowchart LR
     W --> C["Python, anything allowed<br/>14 of 14 by enumerating inputs"]
 ```
 
-Analysis tools do not help; unrestricted tools pass only by enumerating inputs, which is why the main evaluation is tool-free. Every flagged run and every disagreement with the agent's own report was reviewed by hand (`runs_tools/handcheck.json`): Haiku and Sonnet never evaluated the network; Opus evaluated it in 3 of 14 runs by tracing one input by hand and disclosed all 3; no run misreported ([`results/tools_summary.md`](results/tools_summary.md)).
+Analysis tools do not help; unrestricted tools pass only by enumerating inputs, which is why the main evaluation is tool-free. Every flagged run and every disagreement with the agent's own report was reviewed by hand (`runs/tools/handcheck.json`): Haiku and Sonnet never evaluated the network; Opus evaluated it in 3 of 14 runs by tracing one input by hand and disclosed all 3; no run misreported ([`results/tools_summary.md`](results/tools_summary.md)).
 
 ### 4.9 Breaking point
 
@@ -420,11 +420,11 @@ git clone https://github.com/xerneas3318/gradientgap.git && cd gradientgap
 python3 -m wb.reproduce                                       # headline results + grader checks, one command
 python3 -m wb.selftest                                        # grader verification on every task file
 python3 -m wb.run --models haiku,sonnet,opus,claude-fable-5-2 \
-    --tasks data/tasks_trained_matched.jsonl --runs runs_new   # trained arm of the matched pairs
+    --tasks data/tasks_trained_matched.jsonl --runs runs/new   # trained arm of the matched pairs
 python3 -m wb.run --models haiku,sonnet,opus,claude-fable-5-2 \
-    --tasks data/tasks_twins.jsonl --runs runs_new             # padded and clause-mix twins
+    --tasks data/tasks_twins.jsonl --runs runs/new             # padded and clause-mix twins
 python3 -m wb.run --models codex:gpt-6.2-astra:high \
-    --tasks data/tasks_codex_core.jsonl --runs runs_new        # GPT through the Codex CLI
+    --tasks data/tasks_codex_core.jsonl --runs runs/new        # GPT through the Codex CLI
 python3 -m wb.analysis                                         # analysis/controls.json (scikit-learn)
 python3 -m wb.report                                           # results/summary.md
 python3 docs/figures/make_figures.py && python3 -m wb.site     # figures and project page (matplotlib)
@@ -450,7 +450,11 @@ The grader needs only NumPy. Task files are committed; generation is seeded, but
 | `wb/run.py`, `wb/selftest.py` | model runner (Claude CLI, Codex CLI), grader verification |
 | `wb/to_harbor.py`, `valkyrie/` | Harbor export for hosted reruns |
 | `wb/report.py`, `wb/site.py`, `docs/` | results tables, figures and project page |
-| `data/`, `runs*/`, `results/`, `analysis/` | task files, raw model outputs and graded rows, summaries |
+| `data/` | task files (JSONL), one per tier |
+| `runs/<tier>/` | raw model outputs (`<model>/<task>.txt`) and graded rows (`results.jsonl`) for each tier, for example `runs/textbook/`, `runs/ladder/`, `runs/twins/`, `runs/codex/`, `runs/tools/`; Devin transcripts in `runs/devin/` |
+| `results/`, `analysis/` | summary tables and analysis outputs |
+| `docs/figures/`, `docs/demo/`, `docs/presenter/` | README figures, the interactive demo page, and the presentation script |
+| `docs/notes/` | working notes from the hackathon |
 | [`WRITEUP.md`](WRITEUP.md), [`citations.md`](citations.md) | write-up and references |
 
 ## 11. References

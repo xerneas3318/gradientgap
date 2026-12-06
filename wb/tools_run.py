@@ -125,7 +125,7 @@ def main():
     ap.add_argument("--tasks", default="data/tasks_trained_matched.jsonl")
     ap.add_argument("--only", default="")
     ap.add_argument("--workers", type=int, default=6)
-    ap.add_argument("--runs", default="runs_tools")
+    ap.add_argument("--runs", default="runs/tools")
     a = ap.parse_args()
     tasks = [json.loads(l) for l in open(a.tasks)]
     if a.only:

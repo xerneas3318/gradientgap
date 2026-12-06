@@ -1,4 +1,4 @@
-"""Grade runs_open/<model>/*.txt and write runs_open/results.jsonl plus a summary table.
+"""Grade runs/open/<model>/*.txt and write runs/open/results.jsonl plus a summary table.
 
 usage: python3 -m wb.open_grade
 """
@@ -30,7 +30,7 @@ def bare_json(text):
     return None
 
 
-def main(root="runs_open"):
+def main(root="runs/open"):
     models = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
     rows = []
     for m in models:
